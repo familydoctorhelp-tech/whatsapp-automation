@@ -1,28 +1,39 @@
 "use server";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { env } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { str } from "@/lib/util";
 
-export type FormState = { error?: string; ok?: string } | undefined;
+/** `email` is echoed back so the form can keep it after a failed attempt (React resets forms after an action). */
+export type FormState = { error?: string; ok?: string; email?: string } | undefined;
+
+const UNREACHABLE = "Can't reach the server right now. Please try again in a moment.";
 
 export async function signIn(_prev: FormState, fd: FormData): Promise<FormState> {
+  const email = str(fd, "email");
   const sb = await createClient();
-  const { data, error } = await sb.auth.signInWithPassword({ email: str(fd, "email"), password: str(fd, "password") });
-  if (error || !data.user) return { error: "Incorrect email or password." };
-  const { data: staff } = await sb.from("staff").select("role, active").eq("user_id", data.user.id).maybeSingle();
+  const { data, error } = await sb.auth.signInWithPassword({ email, password: str(fd, "password") });
+  if (error && isAuthRetryableFetchError(error)) return { error: UNREACHABLE, email };
+  if (error || !data.user) return { error: "Incorrect email or password.", email };
+  const { data: staff, error: staffErr } = await sb.from("staff").select("role, active").eq("user_id", data.user.id).maybeSingle();
+  if (staffErr) {
+    await sb.auth.signOut();
+    return { error: UNREACHABLE, email };
+  }
   if (!staff?.active) {
     await sb.auth.signOut();
-    return { error: "This account doesn't have access. Please contact the clinic admin." };
+    return { error: "This account doesn't have access. Please contact the clinic admin.", email };
   }
   redirect(staff.role === "doctor" ? "/doctor" : "/admin");
 }
 
 export async function sendReset(_prev: FormState, fd: FormData): Promise<FormState> {
   const email = str(fd, "email");
-  if (!email.includes("@")) return { error: "Please enter your email address." };
+  if (!email.includes("@")) return { error: "Please enter your email address.", email };
   const sb = await createClient();
-  await sb.auth.resetPasswordForEmail(email, { redirectTo: `${env.siteUrl()}/auth/callback?next=/account/password` });
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${env.siteUrl()}/auth/callback?next=/account/password` });
+  if (error && isAuthRetryableFetchError(error)) return { error: UNREACHABLE, email };
   // Same answer whether or not the account exists (don't reveal who has an account).
   return { ok: "If that email has an account, a reset link is on its way." };
 }

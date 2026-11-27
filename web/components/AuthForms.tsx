@@ -15,7 +15,7 @@ export function LoginForm() {
     <form action={action}>
       <Message state={state} />
       <label className="f" htmlFor="email">Email</label>
-      <input id="email" name="email" type="email" autoComplete="email" required />
+      <input id="email" name="email" type="email" autoComplete="email" required defaultValue={state?.email} key={state?.email} />
       <label className="f" htmlFor="password">Password</label>
       <input id="password" name="password" type="password" autoComplete="current-password" required />
       <div className="actions">
@@ -32,7 +32,7 @@ export function ForgotForm() {
     <form action={action}>
       <Message state={state} />
       <label className="f" htmlFor="email">Email</label>
-      <input id="email" name="email" type="email" autoComplete="email" required />
+      <input id="email" name="email" type="email" autoComplete="email" required defaultValue={state?.email} key={state?.email} />
       <div className="actions"><button className="btn primary" disabled={pending}>{pending ? "Sending…" : "Send reset link"}</button></div>
       <p className="small" style={{ marginTop: 12 }}><Link href="/login">Back to sign in</Link></p>
     </form>

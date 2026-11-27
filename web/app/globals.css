@@ -105,6 +105,7 @@ details > summary { cursor: pointer; font-weight: 600; color: var(--brand); }
 .hero .tag { opacity: .9; font-size: 17px; margin-top: 6px; }
 .hero .btn { background: #25d366; border-color: #25d366; color: #fff; margin-top: 20px; font-size: 16px; padding: 12px 20px; }
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 22px 0; }
+@media (min-width: 860px) { .steps { grid-template-columns: repeat(5, 1fr); } }
 .steps .card b { display: block; margin-bottom: 4px; }
 .prose h2 { margin: 22px 0 8px; } .prose p, .prose li { color: #24394a; }
 .footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; }
