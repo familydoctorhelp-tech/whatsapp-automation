@@ -1,0 +1,22 @@
+# Supabase CLI project config (used by `supabase link`, `supabase db push`, `supabase functions deploy`).
+project_id = "family-doctor"
+
+[db]
+major_version = 17
+
+# All four functions authenticate requests themselves:
+#   wa-webhook       → Meta X-Hub-Signature-256
+#   razorpay-webhook → X-Razorpay-Signature
+#   scheduler        → x-cron-secret header
+#   notify           → the dashboard user's access token, checked against public.staff
+[functions.wa-webhook]
+verify_jwt = false
+
+[functions.razorpay-webhook]
+verify_jwt = false
+
+[functions.scheduler]
+verify_jwt = false
+
+[functions.notify]
+verify_jwt = false

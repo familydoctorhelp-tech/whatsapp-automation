@@ -1,0 +1,16 @@
+{
+  "name": "family-doctor-backend",
+  "private": true,
+  "type": "module",
+  "description": "Tests for the Supabase migrations and Edge Function logic. Kept here (not in supabase/) so Deno never sees a package.json above the functions.",
+  "scripts": {
+    "test": "vitest run unit",
+    "test:db": "vitest run db"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "pg": "^8.13.1",
+    "vitest": "^3.2.4"
+  }
+}
