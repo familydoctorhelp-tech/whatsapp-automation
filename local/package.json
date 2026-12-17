@@ -1,0 +1,13 @@
+{
+  "name": "family-doctor-local",
+  "private": true,
+  "type": "module",
+  "description": "Run the whole platform on your own computer with demo data (no Supabase account, no Docker).",
+  "scripts": {
+    "start": "node start.mjs",
+    "reset": "node start.mjs --reset"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

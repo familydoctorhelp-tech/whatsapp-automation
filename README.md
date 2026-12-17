@@ -107,6 +107,28 @@ Refunds are made in the Razorpay dashboard. Then click **Mark refunded** on the 
 - Sign in at `/login`. Add specialisations and doctors (with working hours), invite doctor logins, and set the pharmacy number under **Settings**.
 - Replace the `[bracketed]` placeholders in `web/lib/policies.ts` with the clinic's approved privacy, terms, refund and contact text. These pages are required for Meta and Razorpay.
 
+## Run everything locally (demo data)
+
+Runs the web app with doctors, patients, appointments, prescriptions and requests already filled in, without a Supabase account or Docker. Nothing is sent to WhatsApp, Razorpay or Google: invite and password-reset links, and the WhatsApp messages the dashboards would send, are printed in the terminal instead.
+
+```
+brew install postgresql@17 postgrest      # once (macOS)
+cd local && npm install && npm start      # Ctrl+C stops everything
+npm run reset                             # wipe the local database and start again with fresh demo data
+```
+Open http://localhost:3000/login. Every demo login uses the password `localdemo123`:
+
+| Login | Role |
+|---|---|
+| `admin@local.test` | Admin |
+| `desk@local.test` | Front desk |
+| `ananya@local.test` | Doctor (Dr. Ananya Rao) |
+| `kiran@local.test` | Doctor (Dr. Kiran Hegde) |
+
+Sample prescription: http://localhost:3000/rx/demo-rx-token-000000000000000001
+
+How it works: a private Postgres in `local/.data/` gets the real migrations, Row Level Security and seed data, then `local/demo-data.sql`. **PostgREST** (the same database API Supabase runs) serves it, and `local/gateway.mjs` stands in for Supabase Auth, Storage and the `notify` function. The WhatsApp bot itself can't run locally, because it needs Meta's webhook. Test it with the Meta test number (see Setup).
+
 ## Development & tests
 
 ```
