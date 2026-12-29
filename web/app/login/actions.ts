@@ -1,7 +1,7 @@
 "use server";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
-import { env } from "@/lib/env";
+import { sendPasswordReset } from "@/lib/invite";
 import { createClient } from "@/lib/supabase/server";
 import { str } from "@/lib/util";
 
@@ -31,10 +31,8 @@ export async function signIn(_prev: FormState, fd: FormData): Promise<FormState>
 export async function sendReset(_prev: FormState, fd: FormData): Promise<FormState> {
   const email = str(fd, "email");
   if (!email.includes("@")) return { error: "Please enter your email address.", email };
-  const sb = await createClient();
-  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${env.siteUrl()}/auth/callback?next=/account/password` });
-  if (error && isAuthRetryableFetchError(error)) return { error: UNREACHABLE, email };
-  // Same answer whether or not the account exists (don't reveal who has an account).
+  // Send via Resend; always return the same answer so account existence isn't leaked.
+  await sendPasswordReset(email).catch(() => undefined);
   return { ok: "If that email has an account, a reset link is on its way." };
 }
 
