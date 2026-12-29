@@ -159,6 +159,11 @@ export class FakeRepo implements Repo {
     this.failedNotified.add(appointmentId);
     return true;
   }
+  async hasNewerActiveAppointment(contactId: string, appointmentId: string) {
+    const idx = this.appts.findIndex((x) => x.id === appointmentId);
+    if (idx < 0) return false;
+    return this.appts.slice(idx + 1).some((x) => x.contact_id === contactId && (x.status === "held" || x.status === "confirmed"));
+  }
   async dueReminders() { return []; }
   async markReminders() {}
   async missingMeet() { return []; }

@@ -171,6 +171,10 @@ const S = {
     kn: "❌ ನಿಮ್ಮ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ {code} ({doctor}, {date} {time}) ರದ್ದಾಗಿದೆ.{reason}",
     en: "❌ Your appointment {code} ({doctor}, {date} {time}) has been cancelled.{reason}",
   },
+  cancelRefundNote: {
+    kn: "ನೀವು ಪಾವತಿಸಿದ್ದರೆ, ಕ್ಲಿನಿಕ್ ತನ್ನ ಮರುಪಾವತಿ ನೀತಿಯ ಪ್ರಕಾರ ಬಾಕಿ ಇರುವ ಮರುಪಾವತಿಯನ್ನು ಪ್ರಕ್ರಿಯೆಗೊಳಿಸುತ್ತದೆ.",
+    en: "If you have paid, the clinic will process any refund due as per its refund policy.",
+  },
   rescheduled: {
     kn: "🔁 ನಿಮ್ಮ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ {code} ಅನ್ನು ಮರುನಿಗದಿಪಡಿಸಲಾಗಿದೆ:\n👨‍⚕️ {doctor}\n📅 {date} · ⏰ {time}",
     en: "🔁 Your appointment {code} has been rescheduled:\n👨‍⚕️ {doctor}\n📅 {date} · ⏰ {time}",

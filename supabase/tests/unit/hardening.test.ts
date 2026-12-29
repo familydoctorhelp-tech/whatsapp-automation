@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { handleInbound } from "../../functions/_shared/bot/engine.ts";
 import { isEmergency } from "../../functions/_shared/i18n.ts";
-import { notifyClinic, sendConfirmation, sendHoldExpired, sendPaymentFailed, sendReminder } from "../../functions/_shared/notifier.ts";
+import { notifyClinic, sendCancelled, sendConfirmation, sendHoldExpired, sendPaymentFailed, sendReminder } from "../../functions/_shared/notifier.ts";
 import { handlePaymentCompleted, handlePaymentFailed } from "../../functions/_shared/payments.ts";
 import { runScheduler } from "../../functions/_shared/scheduler.ts";
 import type { AppointmentView } from "../../functions/_shared/types.ts";
@@ -188,5 +188,40 @@ describe("out-of-window fallbacks without Meet link", () => {
     t.repo.s.clinic_alert_whatsapp = "919900000000";
     await notifyClinic(t.deps, "New booking", "A1001 · Dr. Ananya Rao");
     expect(t.wa.last()).toMatchObject({ kind: "template", name: "clinic_alert", to: "919900000000" });
+  });
+
+  it("suppresses sendPaymentFailed and sendHoldExpired when contact has a newer held/confirmed appointment, while still marking notified", async () => {
+    const t = makeDeps();
+    const c = await setupContact(t);
+    const oldFailed = sampleAppt(c.id, { id: "00000000-0000-4000-8000-000000000101", code: "A1101", status: "expired" });
+    const oldExpired = sampleAppt(c.id, { id: "00000000-0000-4000-8000-000000000102", code: "A1102", status: "expired" });
+    const newer = sampleAppt(c.id, { id: "00000000-0000-4000-8000-000000000103", code: "A1103", status: "confirmed" });
+    t.repo.appts.push(oldFailed, oldExpired, newer);
+
+    await sendPaymentFailed(t.deps, oldFailed);
+    await sendHoldExpired(t.deps, oldExpired);
+
+    expect(t.wa.sent).toHaveLength(0);
+    expect(t.repo.failedNotified.has(oldFailed.id)).toBe(true);
+    expect(t.repo.failedNotified.has(oldExpired.id)).toBe(true);
+  });
+
+  it("includes refund policy line in English and Kannada only for paid cancelled appointments", async () => {
+    const t = makeDeps();
+    const cEn = await setupContact(t, "919800000011", "en");
+    const cKn = await setupContact(t, "919800000012", "kn");
+    const paidEn = sampleAppt(cEn.id, { wa_id: cEn.wa_id, lang: "en", status: "cancelled", confirmed_at: "2026-11-30T04:10:00Z" });
+    const unpaidEn = sampleAppt(cEn.id, { wa_id: cEn.wa_id, lang: "en", status: "cancelled", confirmed_at: null });
+    const paidKn = sampleAppt(cKn.id, { wa_id: cKn.wa_id, lang: "kn", status: "cancelled", confirmed_at: "2026-11-30T04:10:00Z" });
+
+    await sendCancelled(t.deps, paidEn, null);
+    expect(t.wa.last()).toMatchObject({ kind: "text" });
+    expect((t.wa.last() as { body: string }).body).toContain("If you have paid, the clinic will process any refund due as per its refund policy.");
+
+    await sendCancelled(t.deps, unpaidEn, null);
+    expect((t.wa.last() as { body: string }).body).not.toContain("refund policy");
+
+    await sendCancelled(t.deps, paidKn, "Doctor unavailable");
+    expect((t.wa.last() as { body: string }).body).toContain("ಮರುಪಾವತಿ ನೀತಿಯ ಪ್ರಕಾರ");
   });
 });

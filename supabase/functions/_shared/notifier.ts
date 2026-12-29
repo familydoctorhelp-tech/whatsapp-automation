@@ -153,7 +153,8 @@ export async function sendRequestReply(d: Deps, requestId: string, body: string)
 
 export async function sendCancelled(d: Deps, a: AppointmentView, reason: string | null) {
   const L = a.lang;
-  const text = t(L, "cancelled", { ...apptVars(a, L), reason: reason ? `\n${reason}` : "" });
+  const extra = [reason, a.confirmed_at ? t(L, "cancelRefundNote") : null].filter(Boolean).join("\n");
+  const text = t(L, "cancelled", { ...apptVars(a, L), reason: extra ? `\n${extra}` : "" });
   await smart(d, a, () => d.wa.text(a.wa_id, text), () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L), [a.code, oneLine(text)]));
 }
 
@@ -170,9 +171,10 @@ export async function sendPaymentIssue(d: Deps, a: AppointmentView, requestCode:
   await smart(d, a, () => d.wa.text(a.wa_id, text), () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(a.lang), [a.code, oneLine(text)]));
 }
 
-/** Sent at most once per appointment when a payment fails. Never doubles up with sendHoldExpired. */
+/** Sent at most once per appointment when a payment fails. Never doubles up with sendHoldExpired or a newer booking. */
 export async function sendPaymentFailed(d: Deps, a: AppointmentView) {
   if (!(await d.repo.claimPaymentFailedNotify(a.id))) return;
+  if (await d.repo.hasNewerActiveAppointment(a.contact_id, a.id)) return;
   const L = a.lang;
   const stillHeld = a.status === "held" && !!a.hold_expires_at && new Date(a.hold_expires_at) > d.now();
   const body = t(L, stillHeld ? "paymentFailedRetry" : "paymentFailedExpired", { code: a.code });
@@ -186,10 +188,11 @@ export async function sendPaymentFailed(d: Deps, a: AppointmentView) {
     () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L), [a.code, oneLine(body)]));
 }
 
-/** Only sent inside the window, and only if we haven't already sent a payment-failed notice. */
+/** Only sent inside the window, once per appointment, and suppressed if the contact has a newer held/confirmed appointment. */
 export async function sendHoldExpired(d: Deps, a: AppointmentView) {
   if (!inServiceWindow(a.last_inbound_at, d.now())) return;
   if (!(await d.repo.claimPaymentFailedNotify(a.id))) return;
+  if (await d.repo.hasNewerActiveAppointment(a.contact_id, a.id)) return;
   await d.wa.text(a.wa_id, t(a.lang, "holdExpired", { time: fmtDateTime(a.slot_start, a.lang) }));
 }
 

@@ -277,6 +277,22 @@ export class SupabaseRepo implements Repo {
     return rows.length > 0;
   }
 
+  async hasNewerActiveAppointment(contactId: string, appointmentId: string): Promise<boolean> {
+    const cur = check(
+      await this.sb.from("appointments").select("created_at").eq("id", appointmentId).maybeSingle(),
+      "appointmentCreatedAt",
+    ) as { created_at: string } | null;
+    if (!cur?.created_at) return false;
+    const { count, error } = await this.sb.from("appointments")
+      .select("id", { count: "exact", head: true })
+      .eq("contact_id", contactId)
+      .neq("id", appointmentId)
+      .in("status", ["held", "confirmed"])
+      .gt("created_at", cur.created_at);
+    if (error) throw new Error(`hasNewerActiveAppointment: ${error.message}`);
+    return (count ?? 0) > 0;
+  }
+
   async expireHolds(): Promise<string[]> {
     const rows = check(await this.sb.rpc("expire_holds"), "expireHolds") as Any[];
     return rows.map((r) => r.appointment_id);

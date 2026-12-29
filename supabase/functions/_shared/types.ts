@@ -152,6 +152,7 @@ export interface Repo {
   confirmPayment(linkId: string, paymentId: string, amountInr: number, raw: unknown): Promise<{ result: string; appointment_id?: string; reason?: string }>;
   markPaymentLink(linkId: string, status: "expired" | "cancelled"): Promise<void>;
   claimPaymentFailedNotify(appointmentId: string): Promise<boolean>;
+  hasNewerActiveAppointment(contactId: string, appointmentId: string): Promise<boolean>;
   dueReminders(now: Date, withinMinutes: number): Promise<AppointmentView[]>;
   markReminders(appointmentId: string, minutes: number[]): Promise<void>;
   missingMeet(now: Date): Promise<AppointmentView[]>;
