@@ -4,7 +4,7 @@
 //   Authentication = SHA (Username & Password) → PHONEPE_WEBHOOK_USERNAME / PHONEPE_WEBHOOK_PASSWORD
 //   Events = checkout.order.completed, checkout.order.failed
 import { background, buildDeps, env, json } from "../_shared/deps.ts";
-import { onPaymentConfirmed, sendPaymentIssue } from "../_shared/notifier.ts";
+import { handlePaymentCompleted, handlePaymentFailed } from "../_shared/payments.ts";
 import { verifyPhonePeWebhook } from "../_shared/phonepe.ts";
 
 type PhonePeWebhookEvent = {
@@ -14,9 +14,18 @@ type PhonePeWebhookEvent = {
     orderId?: string;
     state?: string;
     amount?: number; // paise
+    metaInfo?: Record<string, string>;
     paymentDetails?: { transactionId?: string; state?: string; amount?: number }[];
   };
 };
+
+function appointmentIdFromMeta(meta?: Record<string, string>): string | undefined {
+  if (!meta) return undefined;
+  for (const v of Object.values(meta)) {
+    if (typeof v === "string" && v.startsWith("appointment_id:")) return v.slice("appointment_id:".length);
+  }
+  return undefined;
+}
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
@@ -37,27 +46,9 @@ Deno.serve(async (req) => {
     const completedTx = payload.paymentDetails?.find((d) => d.state === "COMPLETED") ?? payload.paymentDetails?.[0];
     const paymentId = completedTx?.transactionId ?? payload.orderId ?? `order:${merchantOrderId}`;
     const amountPaise = payload.amount ?? completedTx?.amount ?? 0;
-    const res = await deps.repo.confirmPayment(merchantOrderId, paymentId, Math.floor(amountPaise / 100), evt);
-    console.log(JSON.stringify({ msg: "payment", order: merchantOrderId, paymentId, ...res }));
-
-    if (res.result === "confirmed" && res.appointment_id) {
-      await background(onPaymentConfirmed(deps, res.appointment_id));
-    } else if ((res.result === "needs_refund" || res.result === "amount_mismatch") && res.appointment_id) {
-      await background((async () => {
-        const a = await deps.repo.appointment(res.appointment_id!);
-        if (!a) return;
-        const r = await deps.repo.createRequest({
-          type: "payment_issue",
-          contact_id: a.contact_id,
-          patient_id: a.patient_id,
-          appointment_id: a.id,
-          message: `Payment ${paymentId} received but booking not confirmed (${res.reason ?? res.result}). Refund or reschedule.`,
-        });
-        await sendPaymentIssue(deps, a, r.code);
-      })());
-    }
+    await background(handlePaymentCompleted(deps, merchantOrderId, paymentId, amountPaise, evt));
   } else if (evt.event === "checkout.order.failed" && merchantOrderId) {
-    await deps.repo.markPaymentLink(merchantOrderId, "expired");
+    await background(handlePaymentFailed(deps, merchantOrderId, appointmentIdFromMeta(payload.metaInfo)));
   }
 
   return json({ ok: true });

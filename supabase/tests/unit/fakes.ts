@@ -33,6 +33,10 @@ export class FakeWA implements Messenger {
 
 export class FakePay implements PaymentGateway {
   links: PaymentLinkInput[] = [];
+  configured = true;
+  statuses = new Map<string, { orderId?: string; state?: string; amount?: number; paymentDetails?: { transactionId?: string; state?: string; amount?: number }[] }>();
+  isConfigured() { return this.configured; }
+  async getOrderStatus(id: string) { return this.statuses.get(id) ?? { state: "PENDING" }; }
   async createLink(i: PaymentLinkInput) { this.links.push(i); return { id: `order_${this.links.length}`, url: `https://mercury-uat.phonepe.com/test${this.links.length}` }; }
 }
 
@@ -53,12 +57,16 @@ export class FakeRepo implements Repo {
   payments: { appointment_id: string; link_id: string; link_url: string; amount: number }[] = [];
   docs: { patient_id: string; appointment_id: string | null; storage_path: string; mime_type: string }[] = [];
   uploads: string[] = [];
-  requests: { code: string; type: string; contact_id: string; patient_id?: string | null; appointment_id?: string | null; message?: string | null }[] = [];
+  requests: { code: string; type: string; contact_id: string; patient_id?: string | null; appointment_id?: string | null; message?: string | null; media_path?: string | null; media_mime?: string | null }[] = [];
+  failedNotified = new Set<string>();
+  confirmResult: { result: string; appointment_id?: string; reason?: string } | null = null;
+  pending: { link_id: string; appointment_id: string }[] = [];
+  markedLinks: { link_id: string; status: string }[] = [];
   feedback = new Map<string, { rating: number; comment?: string }>();
   rx: (RxSummary & { contact_id: string; token?: string })[] = [];
   taken = new Set<string>();
   s: Settings = {
-    clinic_name: "Dr. Trimurthy Family Doctor", short_name: "Family Doctor", pharmacy_name: "GVK Herbals Pharmacy", pharmacy_whatsapp: "919876543210",
+    clinic_name: "Dr. Trimurthy Family Doctor", short_name: "Family Doctor", pharmacy_name: "GVK Herbals Pharmacy", pharmacy_whatsapp: "919876543210", clinic_alert_whatsapp: null,
     booking_days_ahead: 7, booking_cutoff_minutes: 30, hold_minutes: 16, reminder_minutes: [60, 15], feedback_delay_minutes: 60,
     min_ratings_to_show: 5, max_upload_mb: 5, max_files_per_booking: 2, rx_link_days: 30, timezone: "Asia/Kolkata",
   };
@@ -125,7 +133,7 @@ export class FakeRepo implements Repo {
     return { ...r, wa_id: c.wa_id, lang: c.lang, last_inbound_at: c.last_inbound_at };
   }
   async ensureRxToken(id: string) { const r = this.rx.find((x) => x.id === id)!; r.token ??= "tok_" + "x".repeat(28); return r.token; }
-  async createRequest(r: { type: string; contact_id: string; patient_id?: string | null; appointment_id?: string | null; message?: string | null }) {
+  async createRequest(r: { type: string; contact_id: string; patient_id?: string | null; appointment_id?: string | null; message?: string | null; media_path?: string | null; media_mime?: string | null }) {
     const code = `R${1001 + this.requests.length}`;
     this.requests.push({ code, ...r });
     return { code };
@@ -138,6 +146,19 @@ export class FakeRepo implements Repo {
   async saveFeedback(id: string, rating: number) { if (!this.feedback.has(id)) this.feedback.set(id, { rating }); }
   async saveFeedbackComment(id: string, comment: string) { this.feedback.get(id)!.comment = comment; }
   async expireHolds() { return []; }
+  async pendingPayments() { return this.pending; }
+  async confirmPayment(linkId: string, _paymentId: string, _amountInr: number, _raw: unknown) {
+    if (this.confirmResult) return this.confirmResult;
+    const p = this.payments.find((x) => x.link_id === linkId);
+    if (!p) return { result: "unknown_link" };
+    return { result: "confirmed", appointment_id: p.appointment_id };
+  }
+  async markPaymentLink(linkId: string, status: "expired" | "cancelled") { this.markedLinks.push({ link_id: linkId, status }); }
+  async claimPaymentFailedNotify(appointmentId: string) {
+    if (this.failedNotified.has(appointmentId)) return false;
+    this.failedNotified.add(appointmentId);
+    return true;
+  }
   async dueReminders() { return []; }
   async markReminders() {}
   async missingMeet() { return []; }

@@ -13,12 +13,12 @@ export default async function Requests({ searchParams }: { searchParams: SearchP
   const tab = ["open", "in_progress", "resolved"].includes(q("status")) ? q("status") : "open";
   const sb = await createClient();
   const { data } = await sb.from("requests")
-    .select("id, code, type, status, message, created_at, resolved_at, resolution_note, patient_id, appointment_id, " +
+    .select("id, code, type, status, message, media_path, media_mime, created_at, resolved_at, resolution_note, patient_id, appointment_id, " +
       "contacts(wa_id, profile_name, last_inbound_at), patients(full_name, code), appointments(code, slot_start, doctors(full_name)), " +
       "request_replies(body, created_at)")
     .eq("status", tab).order("created_at", { ascending: tab !== "resolved" }).limit(100);
   type R = {
-    id: string; code: string; type: string; status: string; message: string | null; created_at: string; resolution_note: string | null;
+    id: string; code: string; type: string; status: string; message: string | null; media_path: string | null; media_mime: string | null; created_at: string; resolution_note: string | null;
     patient_id: string | null; appointment_id: string | null;
     contacts: { wa_id: string; profile_name: string | null; last_inbound_at: string | null } | null;
     patients: { full_name: string; code: string } | null;
@@ -50,6 +50,11 @@ export default async function Requests({ searchParams }: { searchParams: SearchP
                 {r.appointment_id && r.appointments && <> · <Link href={`/admin/appointments/${r.appointment_id}`}>{r.appointments.code}</Link> with {r.appointments.doctors?.full_name}, {fmt.shortDate(r.appointments.slot_start)}</>}
               </div>
               {r.message && <p style={{ whiteSpace: "pre-wrap", background: "var(--bg)", padding: 10, borderRadius: 10 }}>{r.message}</p>}
+              {r.media_path && (
+                <div style={{ margin: "8px 0" }}>
+                  <audio controls preload="none" src={`/admin/requests/${r.id}/audio`} style={{ width: "100%", maxWidth: 420 }} />
+                </div>
+              )}
               {r.request_replies.length > 0 && (
                 <div className="small" style={{ margin: "8px 0" }}>
                   {[...r.request_replies].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((x, i) => (

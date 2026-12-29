@@ -52,6 +52,10 @@ export class PhonePe implements PaymentGateway {
 
   constructor(private cfg: PhonePeConfig, private fetchFn: typeof fetch = fetch, private now: () => number = () => Date.now()) {}
 
+  isConfigured(): boolean {
+    return Boolean(this.cfg.clientId && this.cfg.clientSecret);
+  }
+
   private get urls() { return BASES[this.cfg.env === "production" ? "production" : "sandbox"]; }
 
   private async accessToken(): Promise<string> {

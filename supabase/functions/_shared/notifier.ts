@@ -13,6 +13,7 @@ export const TEMPLATES = {
   rx: "prescription_ready",             // {{1}} patient {{2}} doctor · URL button: <site>/rx/{{1}}
   update: "clinic_update",              // {{1}} reference {{2}} message
   feedback: "feedback_request",         // {{1}} patient {{2}} doctor · quick reply button (payload set at send time)
+  clinicAlert: "clinic_alert",          // {{1}} event {{2}} summary (no health details)
 } as const;
 
 const tplLang = (lang: Lang) => lang;   // template language codes: "kn", "en"
@@ -69,7 +70,21 @@ export async function ensureMeet(d: Deps, a: AppointmentView): Promise<string | 
   return meetLink;
 }
 
-/** After a verified payment: create the Meet link and tell the patient. */
+/** Alert the clinic's WhatsApp number using the dedicated clinic_alert template (no health details). */
+export async function notifyClinic(d: Deps, event: string, summary: string): Promise<boolean> {
+  try {
+    const s = await d.repo.settings();
+    const to = s.clinic_alert_whatsapp;
+    if (!to) return false;
+    await d.wa.template(to, TEMPLATES.clinicAlert, "en", [oneLine(event, 80), oneLine(summary, 500)]);
+    return true;
+  } catch (e) {
+    d.log?.("clinic alert failed", (e as Error).message);
+    return false;
+  }
+}
+
+/** After a verified payment: create the Meet link, tell the patient, and alert the clinic. */
 export async function onPaymentConfirmed(d: Deps, appointmentId: string): Promise<void> {
   const a = await d.repo.appointment(appointmentId);
   if (!a) return;
@@ -77,6 +92,7 @@ export async function onPaymentConfirmed(d: Deps, appointmentId: string): Promis
   try { link = await ensureMeet(d, a); } catch (e) { d.log?.("meet creation failed, scheduler will retry", (e as Error).message); }
   await sendConfirmation(d, a, link);
   await d.repo.saveSession(a.contact_id, "menu", {});
+  await notifyClinic(d, "New booking", `${a.code} · ${a.doctor_name} · ${fmtDateTime(a.slot_start, "en")} · ₹${a.fee_inr}`);
 }
 
 export async function sendConfirmation(d: Deps, a: AppointmentView, link: string | null) {
@@ -88,7 +104,8 @@ export async function sendConfirmation(d: Deps, a: AppointmentView, link: string
       ? () => d.wa.template(a.wa_id, TEMPLATES.confirmed, tplLang(L),
           [a.code, oneLine(a.patient_name), oneLine(a.doctor_name), fmtDateTime(a.slot_start, L)],
           [{ type: "url", index: 0, text: meetSuffix(link) }])
-      : null);
+      : () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L),
+          [a.code, oneLine(body + t(L, "confirmedNoLink"))]));
 }
 
 export async function sendMeetLinkReady(d: Deps, a: AppointmentView, link: string) {
@@ -110,7 +127,8 @@ export async function sendReminder(d: Deps, a: AppointmentView, minutesLeft: num
       ? () => d.wa.template(a.wa_id, TEMPLATES.reminder, tplLang(L),
           [oneLine(a.patient_name), oneLine(a.doctor_name), fmtTime(a.slot_start, L), String(minutesLeft)],
           [{ type: "url", index: 0, text: meetSuffix(link) }])
-      : null);
+      : () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L),
+          [a.code, oneLine(body + t(L, "confirmedNoLink"))]));
 }
 
 export async function sendPrescriptionReady(d: Deps, prescriptionId: string): Promise<boolean> {
@@ -152,9 +170,26 @@ export async function sendPaymentIssue(d: Deps, a: AppointmentView, requestCode:
   await smart(d, a, () => d.wa.text(a.wa_id, text), () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(a.lang), [a.code, oneLine(text)]));
 }
 
-/** Only sent inside the window: the patient was just chatting with the bot. */
+/** Sent at most once per appointment when a payment fails. Never doubles up with sendHoldExpired. */
+export async function sendPaymentFailed(d: Deps, a: AppointmentView) {
+  if (!(await d.repo.claimPaymentFailedNotify(a.id))) return;
+  const L = a.lang;
+  const stillHeld = a.status === "held" && !!a.hold_expires_at && new Date(a.hold_expires_at) > d.now();
+  const body = t(L, stillHeld ? "paymentFailedRetry" : "paymentFailedExpired", { code: a.code });
+  await smart(d, a,
+    () => d.wa.buttons(a.wa_id, body, [
+      stillHeld
+        ? { id: `pay:${a.id}`, title: t(L, "tryPayBtn") }
+        : { id: "menu:book", title: t(L, "bookAgainBtn") },
+      { id: "menu", title: t(L, "menuBtn") },
+    ]),
+    () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L), [a.code, oneLine(body)]));
+}
+
+/** Only sent inside the window, and only if we haven't already sent a payment-failed notice. */
 export async function sendHoldExpired(d: Deps, a: AppointmentView) {
   if (!inServiceWindow(a.last_inbound_at, d.now())) return;
+  if (!(await d.repo.claimPaymentFailedNotify(a.id))) return;
   await d.wa.text(a.wa_id, t(a.lang, "holdExpired", { time: fmtDateTime(a.slot_start, a.lang) }));
 }
 
