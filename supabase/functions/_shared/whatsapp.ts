@@ -159,7 +159,7 @@ export type Inbound = {
   type: "text" | "reply" | "media" | "unsupported";
   text?: string;
   reply?: { id: string; title: string };
-  media?: { id: string; mime: string; filename?: string; kind: "image" | "document" };
+  media?: { id: string; mime: string; filename?: string; kind: "image" | "document" | "audio" };
 };
 
 export type StatusUpdate = { id: string; status: string; recipient: string; error?: string };
@@ -183,7 +183,7 @@ export function parseWebhook(body: Any): { inbound: Inbound[]; statuses: StatusU
         } else if (m.type === "button") {
           // quick-reply button on a template message
           inbound.push({ ...base, type: "reply", reply: { id: m.button?.payload ?? "", title: m.button?.text ?? "" } });
-        } else if (m.type === "image" || m.type === "document") {
+        } else if (m.type === "image" || m.type === "document" || m.type === "audio") {
           const md = m[m.type];
           inbound.push({ ...base, type: "media", media: { id: md.id, mime: md.mime_type, filename: md.filename, kind: m.type } });
         } else inbound.push({ ...base, type: "unsupported" });

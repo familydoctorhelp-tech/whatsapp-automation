@@ -6,13 +6,13 @@ major_version = 17
 
 # All four functions authenticate requests themselves:
 #   wa-webhook       → Meta X-Hub-Signature-256
-#   razorpay-webhook → X-Razorpay-Signature
+#   phonepe-webhook  → Authorization SHA256(username:password)
 #   scheduler        → x-cron-secret header
 #   notify           → the dashboard user's access token, checked against public.staff
 [functions.wa-webhook]
 verify_jwt = false
 
-[functions.razorpay-webhook]
+[functions.phonepe-webhook]
 verify_jwt = false
 
 [functions.scheduler]

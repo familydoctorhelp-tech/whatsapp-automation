@@ -2,7 +2,7 @@
 // The real implementation (SupabaseRepo) lives in repo.ts; tests use an in-memory fake.
 import type { Lang } from "./util.ts";
 import type { Messenger } from "./whatsapp.ts";
-import type { PaymentGateway } from "./razorpay.ts";
+import type { PaymentGateway, PhonePeOrderStatus } from "./phonepe.ts";
 import type { MeetProvider } from "./google.ts";
 
 export type Settings = {
@@ -10,6 +10,7 @@ export type Settings = {
   short_name: string;
   pharmacy_name: string;
   pharmacy_whatsapp: string | null;
+  clinic_alert_whatsapp: string | null;
   booking_days_ahead: number;
   booking_cutoff_minutes: number;
   hold_minutes: number;
@@ -65,6 +66,7 @@ export type AppointmentView = {
   meet_link: string | null;
   calendar_event_id: string | null;
   reminders_sent: number[];
+  payment_failed_notified_at?: string | null;
   patient_name: string;
   patient_code: string;
   doctor_name: string;
@@ -135,14 +137,21 @@ export interface Repo {
   ensureRxToken(prescriptionId: string, days: number): Promise<string>;
 
   // requests, feedback
-  createRequest(r: { type: string; contact_id: string; patient_id?: string | null; appointment_id?: string | null; message?: string | null }): Promise<{ code: string }>;
+  createRequest(r: {
+    type: string; contact_id: string; patient_id?: string | null; appointment_id?: string | null;
+    message?: string | null; media_path?: string | null; media_mime?: string | null;
+  }): Promise<{ code: string }>;
   request(id: string): Promise<RequestView | null>;
   feedbackTarget(appointmentId: string, contactId: string): Promise<{ patient_name: string; doctor_name: string; already: boolean } | null>;
   saveFeedback(appointmentId: string, rating: number): Promise<void>;
   saveFeedbackComment(appointmentId: string, comment: string): Promise<void>;
 
-  // scheduler
+  // scheduler & payments
   expireHolds(): Promise<string[]>;
+  pendingPayments(olderThanMinutes: number, maxAgeHours: number, limit: number): Promise<{ link_id: string; appointment_id: string }[]>;
+  confirmPayment(linkId: string, paymentId: string, amountInr: number, raw: unknown): Promise<{ result: string; appointment_id?: string; reason?: string }>;
+  markPaymentLink(linkId: string, status: "expired" | "cancelled"): Promise<void>;
+  claimPaymentFailedNotify(appointmentId: string): Promise<boolean>;
   dueReminders(now: Date, withinMinutes: number): Promise<AppointmentView[]>;
   markReminders(appointmentId: string, minutes: number[]): Promise<void>;
   missingMeet(now: Date): Promise<AppointmentView[]>;
@@ -154,11 +163,16 @@ export interface MediaFetcher {
   downloadMedia(mediaId: string): Promise<{ bytes: Uint8Array; mime: string; size: number }>;
 }
 
+export interface PaymentStatusChecker {
+  isConfigured?(): boolean;
+  getOrderStatus?(merchantOrderId: string): Promise<PhonePeOrderStatus>;
+}
+
 /** Everything the bot / notifications need. Injected so tests can swap in fakes. */
 export type Deps = {
   repo: Repo;
   wa: Messenger;
-  pay: PaymentGateway;
+  pay: PaymentGateway & PaymentStatusChecker;
   media: MediaFetcher;
   meet: MeetProvider | null;
   siteUrl: string;       // public site, e.g. https://drtrimurthy.in

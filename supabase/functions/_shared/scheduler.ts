@@ -1,6 +1,11 @@
 // Periodic jobs, triggered every 5 minutes by pg_cron → scheduler Edge Function.
 import { ensureMeet, sendFeedbackRequest, sendHoldExpired, sendMeetLinkReady, sendReminder } from "./notifier.ts";
+import { handlePaymentCompleted, handlePaymentFailed } from "./payments.ts";
 import type { AppointmentView, Deps } from "./types.ts";
+
+const RECONCILE_MIN_AGE_MINS = 2;
+const RECONCILE_MAX_AGE_HOURS = 6;
+const RECONCILE_LIMIT = 20;
 
 /**
  * Which reminder (if any) to send now. Reminders are minutes-before-start, e.g. [60, 15].
@@ -22,12 +27,33 @@ export function pickReminder(a: Pick<AppointmentView, "slot_start" | "confirmed_
 export async function runScheduler(d: Deps): Promise<Record<string, number>> {
   const now = d.now();
   const s = await d.repo.settings();
-  const out = { released: 0, reminders: 0, meetLinks: 0, feedback: 0, errors: 0 };
+  const out = { reconciled: 0, released: 0, reminders: 0, meetLinks: 0, feedback: 0, errors: 0 };
   const safely = async (fn: () => Promise<unknown>) => {
     try { await fn(); } catch (e) { out.errors++; d.log?.("scheduler task failed", (e as Error).message); }
   };
 
-  // 1. Release unpaid holds and tell the patient (only while they're still chatting).
+  // 0. Reconcile pending PhonePe orders before expiring holds (in case a webhook was missed).
+  const canCheckPayments = typeof d.pay.getOrderStatus === "function" && (d.pay.isConfigured?.() ?? false);
+  if (canCheckPayments) {
+    const pending = await d.repo.pendingPayments(RECONCILE_MIN_AGE_MINS, RECONCILE_MAX_AGE_HOURS, RECONCILE_LIMIT);
+    for (const p of pending) {
+      await safely(async () => {
+        const status = await d.pay.getOrderStatus!(p.link_id);
+        if (status.state === "COMPLETED") {
+          const completedTx = status.paymentDetails?.find((x) => x.state === "COMPLETED") ?? status.paymentDetails?.[0];
+          const paymentId = completedTx?.transactionId ?? status.orderId ?? `order:${p.link_id}`;
+          const amountPaise = status.amount ?? completedTx?.amount ?? 0;
+          await handlePaymentCompleted(d, p.link_id, paymentId, amountPaise, status);
+          out.reconciled++;
+        } else if (status.state === "FAILED") {
+          await handlePaymentFailed(d, p.link_id, p.appointment_id);
+          out.reconciled++;
+        }
+      });
+    }
+  }
+
+  // 1. Release unpaid holds and tell the patient (only while they're still chatting, and only once).
   for (const id of await d.repo.expireHolds()) {
     out.released++;
     await safely(async () => { const a = await d.repo.appointment(id); if (a) await sendHoldExpired(d, a); });

@@ -262,6 +262,34 @@ const S = {
   },
   feedbackDone: { kn: "ಧನ್ಯವಾದಗಳು! 🙏", en: "Thank you! 🙏" },
   feedbackAlready: { kn: "ಈ ಸಮಾಲೋಚನೆಗೆ ನಿಮ್ಮ ಅಭಿಪ್ರಾಯ ಈಗಾಗಲೇ ದಾಖಲಾಗಿದೆ. ಧನ್ಯವಾದಗಳು!", en: "Your feedback for this consultation is already recorded. Thank you!" },
+
+  // ---- emergency, payments & step prompts
+  emergency: {
+    kn: "🚨 *ತುರ್ತು ಪರಿಸ್ಥಿತಿ?* ದಯವಿಟ್ಟು ತಕ್ಷಣ *108* ಗೆ ಕರೆ ಮಾಡಿ ಅಥವಾ ಹತ್ತಿರದ ತುರ್ತು ಆಸ್ಪತ್ರೆಗೆ ಹೋಗಿ. ಈ WhatsApp ಸೇವೆ ತುರ್ತು ಅಲ್ಲದ ಸಮಾಲೋಚನೆಗಳಿಗೆ ಮಾತ್ರ.",
+    en: "🚨 *Medical emergency?* Please call *108* immediately or go to the nearest emergency hospital. This WhatsApp service is for non-emergency consultations only.",
+  },
+  paymentFailedRetry: {
+    kn: "❌ ನಿಮ್ಮ ಪಾವತಿ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ ({code}). ಈ ಸಮಯವನ್ನು ಇನ್ನೂ ನಿಮಗಾಗಿ ಕಾಯ್ದಿರಿಸಲಾಗಿದೆ — ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಕೆಳಗಿನ ಬಟನ್ ಒತ್ತಿ.",
+    en: "❌ Your payment did not go through ({code}). Your slot is still held for you — tap below to get a new payment link.",
+  },
+  paymentFailedExpired: {
+    kn: "❌ ನಿಮ್ಮ ಪಾವತಿ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ ({code}) ಮತ್ತು ಕಾಯ್ದಿರಿಸಿದ ಸಮಯದ ಅವಧಿ ಮುಗಿದಿದೆ. ಹೊಸ ಸಮಯ ಬುಕ್ ಮಾಡಲು ಕೆಳಗಿನ ಬಟನ್ ಒತ್ತಿ.",
+    en: "❌ Your payment did not go through ({code}) and the held slot has expired. Tap below to book a new time.",
+  },
+  tryPayBtn: { kn: "ಮತ್ತೆ ಪಾವತಿಸಿ", en: "Try payment again" },
+  bookAgainBtn: { kn: "ಮತ್ತೆ ಬುಕ್ ಮಾಡಿ", en: "Book again" },
+  tapOptionPrompt: {
+    kn: "ದಯವಿಟ್ಟು ಮೇಲಿನ ಆಯ್ಕೆಯನ್ನು ಒತ್ತಿ ಮುಂದುವರಿಯಿರಿ, ಅಥವಾ *menu* ಎಂದು ಟೈಪ್ ಮಾಡಿ.",
+    en: "Please tap an option above to continue, or type *menu* to start over.",
+  },
+  voiceNotSupportedStep: {
+    kn: "ಕ್ಷಮಿಸಿ, ಈ ಹಂತದಲ್ಲಿ ವಾಯ್ಸ್ ನೋಟ್ ಓದಲಾಗುವುದಿಲ್ಲ. ದಯವಿಟ್ಟು ಮೇಲಿನ ಆಯ್ಕೆಯನ್ನು ಒತ್ತಿ ಅಥವಾ ಟೈಪ್ ಮಾಡಿ.",
+    en: "Sorry, I can't listen to voice notes at this step. Please tap an option above or type your reply.",
+  },
+  voiceTooBigOrBad: {
+    kn: "ಕ್ಷಮಿಸಿ, {mb} MB ವರೆಗಿನ ವಾಯ್ಸ್ ನೋಟ್ / ಆಡಿಯೊ ಫೈಲ್‌ಗಳನ್ನು ಮಾತ್ರ ಸ್ವೀಕರಿಸಲಾಗುತ್ತದೆ. ದಯವಿಟ್ಟು ಟೈಪ್ ಮಾಡಿ.",
+    en: "Sorry, only voice notes / audio files up to {mb} MB can be accepted. Please type your message instead.",
+  },
 } as const;
 
 export type Key = keyof typeof S;
@@ -280,3 +308,13 @@ export function relationLabel(lang: Lang, r: string): string {
 /** Words that always bring the patient back to the main menu. */
 export const MENU_WORDS = /^(hi+|hello|hey|menu|start|home|namaskara|namaste|ನಮಸ್ಕಾರ|ಮೆನು)[.! ]*$/i;
 export const LANG_WORDS = /^(language|lang|bhashe|ಭಾಷೆ|kannada|english|ಕನ್ನಡ)[.! ]*$/i;
+
+const EMERGENCY_ASCII_RE = /(?<![A-Za-z0-9])(?:emergency|108|ambulance|chest\s+pain|heart\s+attack|stroke|unconscious|severe\s+bleeding|bleeding\s+heavily|seizure|fits|poison(?:ing)?|can'?t\s+breathe|difficulty\s+breathing)(?![A-Za-z0-9])/i;
+const EMERGENCY_KN_RE = /(?:^|[\s,.;:!?()'"-])(?:ತುರ್ತು|ಆಂಬ್ಯುಲೆನ್ಸ್|ಎದೆ\s*ನೋವು|ಹೃದಯಾಘಾತ|ಉಸಿರಾಟದ\s*ತೊಂದರೆ|ಉಸಿರಾಡಲು\s*ಆಗುತ್ತಿಲ್ಲ|ಪ್ರಜ್ಞೆ\s*ತಪ್ಪಿದೆ|ರಕ್ತಸ್ರಾವ|ವಿಷ)(?=$|[\s,.;:!?()'"-])/u;
+
+/** Whole-word match so numbers like "108" inside IDs or phone numbers never trigger. */
+export function isEmergency(text: string): boolean {
+  const s = (text ?? "").trim();
+  if (!s) return false;
+  return EMERGENCY_ASCII_RE.test(s) || EMERGENCY_KN_RE.test(s);
+}

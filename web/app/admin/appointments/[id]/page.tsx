@@ -65,7 +65,7 @@ export default async function AppointmentDetail({ params, searchParams }: { para
             <h2>Payments</h2>
             {appt.payments.length === 0 ? <Empty>No payment link yet.</Empty> : (
               <div className="tbl"><table>
-                <thead><tr><th>Status</th><th>Amount</th><th>Razorpay</th><th>Paid</th><th /></tr></thead>
+                <thead><tr><th>Status</th><th>Amount</th><th>PhonePe</th><th>Paid</th><th /></tr></thead>
                 <tbody>{appt.payments.map((p) => (
                   <tr key={p.id}>
                     <td><Pill s={p.status} /></td><td>{fmt.inr(p.amount_inr)}</td>
@@ -73,7 +73,7 @@ export default async function AppointmentDetail({ params, searchParams }: { para
                     <td className="small">{p.paid_at ? fmt.dateTime(p.paid_at) : "—"}</td>
                     <td>{p.status === "paid" && appt.status !== "confirmed" && appt.status !== "completed" && (
                       <form action={markRefunded}><input type="hidden" name="payment_id" value={p.id} /><input type="hidden" name="appointment_id" value={appt.id} />
-                        <SubmitButton className="btn sm" confirm="Only do this after refunding in the Razorpay dashboard. Continue?">Mark refunded</SubmitButton></form>
+                        <SubmitButton className="btn sm" confirm="Only do this after refunding in the PhonePe dashboard. Continue?">Mark refunded</SubmitButton></form>
                     )}</td>
                   </tr>
                 ))}</tbody>

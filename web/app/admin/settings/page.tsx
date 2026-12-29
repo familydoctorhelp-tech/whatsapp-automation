@@ -17,10 +17,13 @@ async function saveSettings(fd: FormData) {
   const reminders = str(fd, "reminder_minutes").split(/[ ,]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 1440);
   const pharmacy = str(fd, "pharmacy_whatsapp").replace(/\D/g, "");
   if (pharmacy && !/^[0-9]{10,15}$/.test(pharmacy)) back(PAGE, { err: "Pharmacy WhatsApp number: digits with country code, e.g. 919876543210." });
+  const alertWa = str(fd, "clinic_alert_whatsapp").replace(/\D/g, "");
+  if (alertWa && !/^[0-9]{10,15}$/.test(alertWa)) back(PAGE, { err: "Clinic alert WhatsApp number: digits with country code, e.g. 919876543210." });
   const sb = await createClient();
   const { error } = await sb.from("settings").update({
     pharmacy_name: str(fd, "pharmacy_name").slice(0, 60) || "GVK Herbals Pharmacy",
     pharmacy_whatsapp: pharmacy || null,
+    clinic_alert_whatsapp: alertWa || null,
     booking_days_ahead: int("booking_days_ahead", 1, 60, 7),
     booking_cutoff_minutes: int("booking_cutoff_minutes", 0, 1440, 30),
     hold_minutes: int("hold_minutes", 16, 60, 16),
@@ -50,10 +53,11 @@ export default async function Settings({ searchParams }: { searchParams: SearchP
       <Flash ok={q("ok")} err={q("err")} />
       <form action={saveSettings} className="stack">
         <div className="card">
-          <h2>Pharmacy handoff</h2>
+          <h2>Pharmacy handoff & alerts</h2>
           <div className="form-grid">
             <div><label className="f">Pharmacy name (shown to patients)</label><input name="pharmacy_name" defaultValue={s.pharmacy_name} /></div>
             <div><label className="f">Pharmacy WhatsApp number</label><input name="pharmacy_whatsapp" defaultValue={s.pharmacy_whatsapp ?? ""} placeholder="919876543210" /></div>
+            <div><label className="f">Clinic alert WhatsApp number (new bookings & requests, no health details)</label><input name="clinic_alert_whatsapp" defaultValue={s.clinic_alert_whatsapp ?? ""} placeholder="919876543210" /></div>
           </div>
         </div>
         <div className="card">

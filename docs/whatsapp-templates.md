@@ -120,6 +120,25 @@ Reply here if you have any questions.
 ```
 > Meta sometimes classifies feedback requests as Marketing. If it does, the template still works but costs more per message.
 
+## 6. `clinic_alert`
+
+Used to alert the clinic's WhatsApp number (`settings.clinic_alert_whatsapp`) about new bookings, patient requests, payment issues, or emergency keywords. **English only**; contains **no health details**.
+
+| | |
+|---|---|
+| Body variables | `{{1}}` event type · `{{2}}` short summary (codes, doctor, slot time, fee — no medical details) |
+| Button | none |
+
+**en**
+```
+Clinic alert — {{1}}:
+
+{{2}}
+
+Open the admin panel to view or respond.
+```
+Samples: `New booking`, `A1042 · Dr. Ananya Rao · Mon, 30 Nov, 10:30 am · ₹300`
+
 ---
 
 If a template is missing or rejected, sending it fails and the error is logged in the `message_log` table. The patient still sees everything inside the 24-hour window and on the next interaction, because the bot's own menus don't depend on templates.

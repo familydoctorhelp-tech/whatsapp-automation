@@ -1,7 +1,7 @@
 // Builds real dependencies from Edge Function secrets (Deno only).
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { GoogleMeet } from "./google.ts";
-import { Razorpay } from "./razorpay.ts";
+import { PhonePe, type PhonePeEnv } from "./phonepe.ts";
 import { SupabaseRepo } from "./repo.ts";
 import type { Deps } from "./types.ts";
 import { WhatsAppClient } from "./whatsapp.ts";
@@ -13,11 +13,11 @@ export function env(name: string, fallback?: string): string {
 }
 const optional = (name: string) => Deno.env.get(name) || "";
 
-export function buildDeps(): Deps & { repo: SupabaseRepo; wa: WhatsAppClient; razorpay: Razorpay } {
+export function buildDeps(): Deps & { repo: SupabaseRepo; wa: WhatsAppClient; phonepe: PhonePe } {
   const now = () => new Date();
   // Supabase injects SUPABASE_SERVICE_ROLE_KEY; projects using only the new "secret" API keys can set
   // SERVICE_ROLE_KEY themselves (custom secrets may not start with SUPABASE_).
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || env("SERVICE_ROLE_KEY");
+  const serviceKey = Deno.env.get("SERVICE_ROLE_KEY") || env("SUPABASE_SERVICE_ROLE_KEY");
   const sb = createClient(env("SUPABASE_URL"), serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -26,8 +26,13 @@ export function buildDeps(): Deps & { repo: SupabaseRepo; wa: WhatsAppClient; ra
     { token: env("WHATSAPP_TOKEN"), phoneNumberId: env("WHATSAPP_PHONE_NUMBER_ID"), graphVersion: env("WHATSAPP_GRAPH_VERSION", "v23.0") },
     (e) => repo.logOutbound(e).catch(() => undefined),
   );
-  const razorpay = new Razorpay({
-    keyId: optional("RAZORPAY_KEY_ID"), keySecret: optional("RAZORPAY_KEY_SECRET"), webhookSecret: optional("RAZORPAY_WEBHOOK_SECRET"),
+  const phonepe = new PhonePe({
+    env: (Deno.env.get("PHONEPE_ENV") === "production" ? "production" : "sandbox") as PhonePeEnv,
+    clientId: optional("PHONEPE_CLIENT_ID"),
+    clientSecret: optional("PHONEPE_CLIENT_SECRET"),
+    clientVersion: optional("PHONEPE_CLIENT_VERSION") || "1",
+    webhookUsername: optional("PHONEPE_WEBHOOK_USERNAME"),
+    webhookPassword: optional("PHONEPE_WEBHOOK_PASSWORD"),
   });
   const googleReady = optional("GOOGLE_CLIENT_ID") && optional("GOOGLE_CLIENT_SECRET") && optional("GOOGLE_REFRESH_TOKEN");
   const meet = googleReady
@@ -37,7 +42,7 @@ export function buildDeps(): Deps & { repo: SupabaseRepo; wa: WhatsAppClient; ra
     })
     : null;
   return {
-    repo, wa, razorpay, pay: razorpay, media: wa, meet,
+    repo, wa, phonepe, pay: phonepe, media: wa, meet,
     siteUrl: env("PUBLIC_SITE_URL").replace(/\/+$/, ""),
     now,
     newId: () => crypto.randomUUID(),

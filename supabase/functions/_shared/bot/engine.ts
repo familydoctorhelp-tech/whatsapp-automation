@@ -1,8 +1,8 @@
 // WhatsApp conversation engine (SOW 3.1–3.3, 3.9–3.11, 3.14).
 // Stateless per message: state lives in bot_sessions. Interactive reply ids carry their own data
 // ("dr:<uuid>", "sl:<epoch-ms>") and are always re-validated against the patient's own records.
-import { LANG_WORDS, MENU_WORDS, RELATIONS, relationLabel, t } from "../i18n.ts";
-import { feedbackList } from "../notifier.ts";
+import { isEmergency, LANG_WORDS, MENU_WORDS, RELATIONS, relationLabel, t } from "../i18n.ts";
+import { feedbackList, notifyClinic } from "../notifier.ts";
 import { addDays, fmtDate, fmtDay, fmtTime, localDay } from "../time.ts";
 import { clip, firstName, isUuid, type Lang } from "../util.ts";
 import type { Inbound, ListRow } from "../whatsapp.ts";
@@ -10,7 +10,18 @@ import type { AppointmentView, Contact, Deps, Patient, SessionData } from "../ty
 
 const PAGE = 9;                    // rows per page; the 10th row is "More ▸"
 const ALLOWED_MIME: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
+const ALLOWED_AUDIO_MIME: Record<string, string> = {
+  "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/amr": "amr", "audio/wav": "wav", "audio/x-m4a": "m4a",
+};
 const NAME_RE = /^[\p{L}\p{M} .'-]{2,80}$/u;
+
+const BOOKING_STATES = new Set([
+  "pick.patient", "np.gender", "np.relation", "book.spec", "book.doctor", "book.date", "book.slot", "book.docs", "book.pay",
+]);
+
+function baseMime(mime: string): string {
+  return (mime ?? "").split(";")[0].trim().toLowerCase();
+}
 
 type Ctx = { d: Deps; c: Contact; lang: Lang; to: string; state: string; data: SessionData };
 
@@ -34,6 +45,14 @@ async function route(ctx: Ctx, msg: Inbound) {
   const id = msg.reply?.id ?? "";
   const text = (msg.text ?? "").trim();
 
+  // Emergency check runs first without resetting state or dropping text (so help.note / fu.note still save).
+  if (msg.type === "text" && text && isEmergency(text)) {
+    const emergencyText = ctx.c.consent_at ? t(ctx.lang, "emergency") : `${t("kn", "emergency")}\n\n${t("en", "emergency")}`;
+    await ctx.d.wa.text(ctx.to, emergencyText);
+    await notifyClinic(ctx.d, "Emergency keyword", `Patient contact ${ctx.to} triggered emergency guidance`);
+    if (ctx.state !== "help.note" && ctx.state !== "fu.note") return;
+  }
+
   if (id.startsWith("lang:")) return chooseLanguage(ctx, id === "lang:en" ? "en" : "kn");
 
   if (!ctx.c.consent_at) {
@@ -52,7 +71,7 @@ async function route(ctx: Ctx, msg: Inbound) {
   if (id) return onReply(ctx, id);
   if (msg.type === "media" && msg.media) return onMedia(ctx, msg.media);
   if (msg.type === "text" && text) return onText(ctx, text);
-  return menu(ctx, true);
+  return repromptCurrentStep(ctx);
 }
 
 async function onReply(ctx: Ctx, id: string) {
@@ -78,7 +97,8 @@ async function onReply(ctx: Ctx, id: string) {
       if (a === "dr") return showDoctors(ctx, b, Number(c) || 0);
       if (a === "sl") return showSlots(ctx, b, Number(c) || 0);
       return menu(ctx, true);
-    case "docs": return sendPayment(ctx);
+    case "docs": return sendPayment(ctx, ctx.data.draft?.apptId);
+    case "pay": return sendPayment(ctx, a);
     case "ap": return showAppointment(ctx, a);
     case "apc": return requestChange(ctx, a, "cancel");
     case "apr": return requestChange(ctx, a, "reschedule");
@@ -99,8 +119,19 @@ async function onText(ctx: Ctx, text: string) {
     case "help.note": return saveHelp(ctx, text);
     case "fb.comment": return saveFeedbackComment(ctx, text);
     case "book.docs": return askDocs(ctx);
-    default: return menu(ctx, true);
+    default:
+      if (BOOKING_STATES.has(ctx.state) || ctx.state === "fu.appt") {
+        return ctx.d.wa.text(ctx.to, t(ctx.lang, "tapOptionPrompt"));
+      }
+      return menu(ctx, true);
   }
+}
+
+async function repromptCurrentStep(ctx: Ctx) {
+  if (BOOKING_STATES.has(ctx.state) || ["np.name", "np.age", "fu.appt", "fu.note", "help.note", "fb.comment"].includes(ctx.state)) {
+    return ctx.d.wa.text(ctx.to, t(ctx.lang, "voiceNotSupportedStep"));
+  }
+  return menu(ctx, true);
 }
 
 // ---------------------------------------------------------------- welcome, language, consent, menu
@@ -372,6 +403,13 @@ async function askDocs(ctx: Ctx) {
 
 async function onMedia(ctx: Ctx, media: NonNullable<Inbound["media"]>) {
   const L = ctx.lang;
+
+  // Voice notes / audio: save only in Help or Follow-up; during booking keep the patient on their current step.
+  if (media.kind === "audio") {
+    if (ctx.state === "help.note" || ctx.state === "fu.note") return saveVoiceRequest(ctx, media);
+    return ctx.d.wa.text(ctx.to, t(L, "voiceNotSupportedStep"));
+  }
+
   const apptId = ctx.state === "book.docs" ? ctx.data.draft?.apptId : undefined;
   if (apptId && ctx.data.draft?.patientId) {
     const n = await storeUpload(ctx, apptId, ctx.data.draft.patientId, media);
@@ -386,6 +424,36 @@ async function onMedia(ctx: Ctx, media: NonNullable<Inbound["media"]>) {
   }
   const n = await storeUpload(ctx, next.id, next.patient_id, media);
   if (n !== null) await ctx.d.wa.text(ctx.to, t(L, "docAttached", { code: next.code, name: next.patient_name }));
+}
+
+async function saveVoiceRequest(ctx: Ctx, media: NonNullable<Inbound["media"]>) {
+  const L = ctx.lang;
+  const s = await ctx.d.repo.settings();
+  const declared = baseMime(media.mime);
+  if (!ALLOWED_AUDIO_MIME[declared]) {
+    return ctx.d.wa.text(ctx.to, t(L, "voiceTooBigOrBad", { mb: s.max_upload_mb }));
+  }
+  const file = await ctx.d.media.downloadMedia(media.id);
+  const mime = baseMime(file.mime);
+  if (!ALLOWED_AUDIO_MIME[mime] || file.size > s.max_upload_mb * 1024 * 1024) {
+    return ctx.d.wa.text(ctx.to, t(L, "voiceTooBigOrBad", { mb: s.max_upload_mb }));
+  }
+  const path = `requests/${ctx.d.newId()}.${ALLOWED_AUDIO_MIME[mime]}`;
+  await ctx.d.repo.upload(path, file.bytes, mime);
+  const isFollowUp = ctx.state === "fu.note";
+  const fu = ctx.data.fu ?? {};
+  const r = await ctx.d.repo.createRequest({
+    type: isFollowUp ? "follow_up" : "support",
+    contact_id: ctx.c.id,
+    patient_id: isFollowUp ? (fu.patientId ?? null) : null,
+    appointment_id: isFollowUp ? (fu.appointmentId ?? null) : null,
+    message: "[Voice note]",
+    media_path: path,
+    media_mime: mime,
+  });
+  await ctx.d.wa.text(ctx.to, t(L, isFollowUp ? "followSaved" : "helpSaved", { code: r.code }));
+  await notifyClinic(ctx.d, isFollowUp ? "New follow-up" : "New help request", `Request ${r.code} (voice note)`);
+  await save(ctx, "menu", {});
 }
 
 /** Validates, downloads and stores one file. Returns the new file count, or null if rejected. */
@@ -419,10 +487,9 @@ async function storeUpload(ctx: Ctx, apptId: string, patientId: string, media: N
 
 // ---------------------------------------------------------------- payment (SOW 3.12)
 
-async function sendPayment(ctx: Ctx) {
+async function sendPayment(ctx: Ctx, apptId?: string) {
   const L = ctx.lang;
-  const apptId = ctx.data.draft?.apptId;
-  const a = apptId ? await ctx.d.repo.appointment(apptId) : null;
+  const a = apptId && isUuid(apptId) ? await ctx.d.repo.appointment(apptId) : null;
   const now = ctx.d.now();
   if (!a || a.contact_id !== ctx.c.id || a.status !== "held" || !a.hold_expires_at || new Date(a.hold_expires_at) <= now) {
     await ctx.d.wa.text(ctx.to, t(L, "holdGone"));
@@ -432,7 +499,7 @@ async function sendPayment(ctx: Ctx) {
   let url = (await ctx.d.repo.openPayment(a.id))?.link_url ?? null;
   let holdUntil = new Date(a.hold_expires_at);
   if (!url) {
-    // Razorpay links must expire ≥ 15 min ahead: extend the hold if the patient spent time uploading.
+    // PhonePe v2 orders expire in 5–60 min: extend the hold if the patient spent time uploading.
     const minEnd = new Date(now.getTime() + 16 * 60_000);
     if (holdUntil < minEnd) {
       holdUntil = minEnd;
@@ -502,6 +569,7 @@ async function requestChange(ctx: Ctx, id: string, type: "cancel" | "reschedule"
   if (!a || a.status !== "confirmed") return expired(ctx);
   const r = await ctx.d.repo.createRequest({ type, contact_id: ctx.c.id, patient_id: a.patient_id, appointment_id: a.id });
   await ctx.d.wa.text(ctx.to, t(ctx.lang, "requestSent", { code: r.code }));
+  await notifyClinic(ctx.d, type === "cancel" ? "Cancel request" : "Reschedule request", `Request ${r.code} for ${a.code}`);
   await save(ctx, "menu", {});
 }
 
@@ -594,6 +662,7 @@ async function saveFollowUp(ctx: Ctx, text: string) {
     type: "follow_up", contact_id: ctx.c.id, patient_id: fu.patientId ?? null, appointment_id: fu.appointmentId ?? null, message: text.slice(0, 2000),
   });
   await ctx.d.wa.text(ctx.to, t(ctx.lang, "followSaved", { code: r.code }));
+  await notifyClinic(ctx.d, "New follow-up", `Request ${r.code}`);
   await save(ctx, "menu", {});
 }
 
@@ -606,6 +675,7 @@ async function saveHelp(ctx: Ctx, text: string) {
   if (text.length < 3) return ctx.d.wa.text(ctx.to, t(ctx.lang, "noteTooShort"));
   const r = await ctx.d.repo.createRequest({ type: "support", contact_id: ctx.c.id, message: text.slice(0, 2000) });
   await ctx.d.wa.text(ctx.to, t(ctx.lang, "helpSaved", { code: r.code }));
+  await notifyClinic(ctx.d, "New help request", `Request ${r.code}`);
   await save(ctx, "menu", {});
 }
 

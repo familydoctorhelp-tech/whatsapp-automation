@@ -10,10 +10,10 @@ production/
 │   ├── seed.sql               Starter specialisations
 │   ├── functions/
 │   │   ├── wa-webhook/        WhatsApp Cloud API webhook → conversation engine
-│   │   ├── razorpay-webhook/  Payment confirmation → Google Meet link → WhatsApp
+│   │   ├── phonepe-webhook/   Payment confirmation → Google Meet link → WhatsApp
 │   │   ├── scheduler/         Every 5 min: release unpaid holds, reminders, Meet retries, feedback
 │   │   ├── notify/            Called by the dashboards to send WhatsApp messages
-│   │   └── _shared/           Bot engine, i18n (ಕನ್ನಡ / English), WhatsApp, Razorpay, Google, data access
+│   │   └── _shared/           Bot engine, i18n (ಕನ್ನಡ / English), WhatsApp, PhonePe, Google, data access
 │   ├── setup/cron.sql         One-time pg_cron schedule for the scheduler
 │   └── tests/                 Unit tests (bot, integrations) + database tests (real Postgres), own package.json
 ├── web/                       Next.js 16 app: Doctor Panel, Admin Panel, prescription page, public site
@@ -24,8 +24,8 @@ production/
 
 ```
 Patient ─WhatsApp─► Meta Cloud API ─webhook─► wa-webhook ─► bot engine ─► Postgres (hold slot)
-                                                                     └─► Razorpay payment link
-Razorpay ─payment_link.paid─► razorpay-webhook ─► confirm (DB transaction) ─► Google Calendar + Meet ─► WhatsApp confirmation
+                                                                     └─► PhonePe checkout link
+PhonePe ─checkout.order.completed─► phonepe-webhook ─► confirm (DB transaction) ─► Google Calendar + Meet ─► WhatsApp confirmation
 pg_cron (5 min) ─► scheduler ─► expire holds · reminders · Meet retries · feedback requests
 Doctor / staff ─► Next.js dashboards (Supabase Auth + Row Level Security) ─► notify ─► WhatsApp
 Patient ─► /rx/<token> prescription page ─► "Send to GVK Herbals Pharmacy" ─► wa.me pre-filled chat
@@ -63,15 +63,16 @@ Set these secrets in the Dashboard (Edge Functions → Secrets) or with `npx sup
 | `WHATSAPP_APP_SECRET` | Meta App → Settings → Basic → App secret (verifies webhook signatures) |
 | `WHATSAPP_VERIFY_TOKEN` | Any random string; enter the same value in Meta's webhook settings |
 | `WHATSAPP_GRAPH_VERSION` | Optional, default `v23.0`. Keep it on a supported Graph API version |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay → Account & Settings → API keys (test keys first) |
-| `RAZORPAY_WEBHOOK_SECRET` | The secret you choose when adding the webhook (step 4) |
+| `PHONEPE_ENV` | `sandbox` (default) or `production` |
+| `PHONEPE_CLIENT_ID`, `PHONEPE_CLIENT_SECRET`, `PHONEPE_CLIENT_VERSION` | PhonePe Business Dashboard → Developer Settings → API Keys |
+| `PHONEPE_WEBHOOK_USERNAME`, `PHONEPE_WEBHOOK_PASSWORD` | Credentials you configure when creating the PhonePe webhook (step 4) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | See step 5 |
 | `GOOGLE_CALENDAR_ID` | Optional, default `primary` |
 | `SERVICE_ROLE_KEY` | Only needed if your project doesn't provide `SUPABASE_SERVICE_ROLE_KEY` to functions. Set it to the project's secret / service_role key |
 
 Deploy:
 ```
-npx supabase functions deploy wa-webhook razorpay-webhook scheduler notify
+npx supabase functions deploy wa-webhook phonepe-webhook scheduler notify
 ```
 Then edit `supabase/setup/cron.sql`, replacing the two placeholders, and run it once in the SQL editor.
 
@@ -83,13 +84,13 @@ Then edit `supabase/setup/cron.sql`, replacing the two placeholders, and run it 
 - Create the 5 message templates in `docs/whatsapp-templates.md`, in Kannada and English.
 - Before approval you can test end-to-end with Meta's **test number**, which can message up to 5 verified recipient numbers. Use its phone number ID and a temporary token.
 
-### 4. Razorpay
-Add a webhook:
-- URL: `https://<ref>.supabase.co/functions/v1/razorpay-webhook`
-- Secret: `RAZORPAY_WEBHOOK_SECRET`
-- Events: `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`
+### 4. PhonePe
+Add a webhook in PhonePe Business Dashboard → **Developer Settings → Webhook**:
+- URL: `https://<ref>.supabase.co/functions/v1/phonepe-webhook`
+- Authentication Type: **SHA (Username & Password)** using `PHONEPE_WEBHOOK_USERNAME` and `PHONEPE_WEBHOOK_PASSWORD`
+- Events: `checkout.order.completed`, `checkout.order.failed`
 
-Refunds are made in the Razorpay dashboard. Then click **Mark refunded** on the appointment in the Admin Panel.
+Refunds are made in the PhonePe dashboard. Then click **Mark refunded** on the appointment in the Admin Panel.
 
 ### 5. Google Meet
 1. Google Cloud Console: create a project, enable the **Google Calendar API**, configure the OAuth consent screen, and create an OAuth client.
@@ -105,11 +106,11 @@ Refunds are made in the Razorpay dashboard. Then click **Mark refunded** on the 
   NEXT_PUBLIC_SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npm run create-admin -- you@clinic.in "Dr. Trimurthy Kulkarni"
   ```
 - Sign in at `/login`. Add specialisations and doctors (with working hours), invite doctor logins, and set the pharmacy number under **Settings**.
-- Replace the `[bracketed]` placeholders in `web/lib/policies.ts` with the clinic's approved privacy, terms, refund and contact text. These pages are required for Meta and Razorpay.
+- Replace the `[bracketed]` placeholders in `web/lib/policies.ts` with the clinic's approved privacy, terms, refund and contact text. These pages are required for Meta and PhonePe.
 
 ## Run everything locally (demo data)
 
-Runs the web app with doctors, patients, appointments, prescriptions and requests already filled in, without a Supabase account or Docker. Nothing is sent to WhatsApp, Razorpay or Google: invite and password-reset links, and the WhatsApp messages the dashboards would send, are printed in the terminal instead.
+Runs the web app with doctors, patients, appointments, prescriptions and requests already filled in, without a Supabase account or Docker. Nothing is sent to WhatsApp, PhonePe or Google: invite and password-reset links, and the WhatsApp messages the dashboards would send, are printed in the terminal instead.
 
 ```
 brew install postgresql@17 postgrest      # once (macOS)
@@ -146,7 +147,7 @@ npm run typecheck && npm run build
 ```
 
 ## Go-live checklist
-- [ ] Razorpay live keys and live webhook; a ₹1 test payment works
+- [ ] PhonePe live credentials and live webhook; a ₹1 test payment works
 - [ ] All 5 templates approved in both languages
 - [ ] Book → pay → Meet link → prescription → pharmacy handoff, on a real phone, in Kannada and in English
 - [ ] Patient without a Google account can join Meet

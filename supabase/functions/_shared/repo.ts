@@ -11,7 +11,7 @@ type Any = any;
 
 const APPT_SELECT =
   "id, code, contact_id, patient_id, doctor_id, slot_start, slot_end, status, hold_expires_at, confirmed_at, fee_inr, " +
-  "meet_link, calendar_event_id, reminders_sent, patients(full_name, code), doctors(full_name, google_email), " +
+  "meet_link, calendar_event_id, reminders_sent, payment_failed_notified_at, patients(full_name, code), doctors(full_name, google_email), " +
   "contacts(wa_id, lang, last_inbound_at)";
 
 function toView(r: Any): AppointmentView {
@@ -20,6 +20,7 @@ function toView(r: Any): AppointmentView {
     slot_start: r.slot_start, slot_end: r.slot_end, status: r.status, hold_expires_at: r.hold_expires_at,
     confirmed_at: r.confirmed_at, fee_inr: r.fee_inr, meet_link: r.meet_link, calendar_event_id: r.calendar_event_id,
     reminders_sent: r.reminders_sent ?? [],
+    payment_failed_notified_at: r.payment_failed_notified_at ?? null,
     patient_name: r.patients?.full_name ?? "", patient_code: r.patients?.code ?? "",
     doctor_name: r.doctors?.full_name ?? "", doctor_google_email: r.doctors?.google_email ?? null,
     wa_id: r.contacts?.wa_id ?? "", lang: (r.contacts?.lang ?? "kn") as Lang, last_inbound_at: r.contacts?.last_inbound_at ?? null,
@@ -215,7 +216,10 @@ export class SupabaseRepo implements Repo {
   }
 
   // ---------------------------------------------------------------- requests & feedback
-  async createRequest(r: { type: string; contact_id: string; patient_id?: string | null; appointment_id?: string | null; message?: string | null }) {
+  async createRequest(r: {
+    type: string; contact_id: string; patient_id?: string | null; appointment_id?: string | null;
+    message?: string | null; media_path?: string | null; media_mime?: string | null;
+  }) {
     return check(await this.sb.from("requests").insert(r).select("code").single(), "createRequest") as { code: string };
   }
 
@@ -243,6 +247,36 @@ export class SupabaseRepo implements Repo {
   }
 
   // ---------------------------------------------------------------- scheduler
+  async pendingPayments(olderThanMinutes: number, maxAgeHours: number, limit: number) {
+    const now = this.now().getTime();
+    const olderThan = new Date(now - olderThanMinutes * 60_000).toISOString();
+    const newerThan = new Date(now - maxAgeHours * 3600_000).toISOString();
+    return check(
+      await this.sb.from("payments")
+        .select("link_id, appointment_id")
+        .eq("status", "created")
+        .not("link_id", "is", null)
+        .lte("created_at", olderThan)
+        .gte("created_at", newerThan)
+        .order("created_at", { ascending: true })
+        .limit(limit),
+      "pendingPayments",
+    ) as { link_id: string; appointment_id: string }[];
+  }
+
+  /** Atomically mark that a payment-failed/expired message was sent so we only send it once per appointment. */
+  async claimPaymentFailedNotify(appointmentId: string): Promise<boolean> {
+    const rows = check(
+      await this.sb.from("appointments")
+        .update({ payment_failed_notified_at: this.now().toISOString() })
+        .eq("id", appointmentId)
+        .is("payment_failed_notified_at", null)
+        .select("id"),
+      "claimPaymentFailedNotify",
+    ) as { id: string }[];
+    return rows.length > 0;
+  }
+
   async expireHolds(): Promise<string[]> {
     const rows = check(await this.sb.rpc("expire_holds"), "expireHolds") as Any[];
     return rows.map((r) => r.appointment_id);

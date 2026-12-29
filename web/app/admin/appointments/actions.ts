@@ -21,7 +21,7 @@ export async function cancelAppointment(fd: FormData) {
     const err = await notify({ kind: "appointment_cancelled", appointment_id: id, reason });
     if (err) back(page(id), { err: `Cancelled, but the WhatsApp message failed: ${err}` });
   }
-  back(page(id), { ok: "Appointment cancelled. If it was paid, refund it in the Razorpay dashboard, then mark the payment refunded below." });
+  back(page(id), { ok: "Appointment cancelled. If it was paid, refund it in the PhonePe dashboard, then mark the payment refunded below." });
 }
 
 export async function rescheduleAppointment(fd: FormData) {

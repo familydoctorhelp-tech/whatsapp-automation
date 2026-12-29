@@ -109,13 +109,13 @@ begin
 
   -- ------------------------------------------------------------ payments
   insert into public.payments (appointment_id, link_id, link_url, provider_payment_id, amount_inr, status, paid_at)
-    select a.id, 'plink_demo_' || row_number() over (), 'https://rzp.io/i/demo', 'pay_demo_' || row_number() over (), a.fee_inr, 'paid', a.confirmed_at
+    select a.id, 'order_demo_' || row_number() over (), 'https://mercury-uat.phonepe.com/demo', 'tx_demo_' || row_number() over (), a.fee_inr, 'paid', a.confirmed_at
     from public.appointments a where a.status in ('confirmed', 'completed', 'no_show');
   insert into public.payments (appointment_id, link_id, link_url, provider_payment_id, amount_inr, status, paid_at)
-    values (a_cancelled, 'plink_demo_refund', 'https://rzp.io/i/demo', 'pay_demo_refund', 400, 'refunded', now() - interval '1 day');
+    values (a_cancelled, 'order_demo_refund', 'https://mercury-uat.phonepe.com/demo', 'tx_demo_refund', 400, 'refunded', now() - interval '1 day');
   insert into public.payments (appointment_id, link_id, link_url, amount_inr, status)
-    values (a_held, 'plink_demo_open', 'https://rzp.io/i/demo', 300, 'created'),
-           (a_expired, 'plink_demo_expired', 'https://rzp.io/i/demo', 400, 'expired');
+    values (a_held, 'order_demo_open', 'https://mercury-uat.phonepe.com/demo', 300, 'created'),
+           (a_expired, 'order_demo_expired', 'https://mercury-uat.phonepe.com/demo', 400, 'expired');
 
   -- ------------------------------------------------------------ prescriptions
   insert into public.prescriptions (appointment_id, patient_id, doctor_id, diagnosis, advice, follow_up_on, access_token, token_expires_at, issued_at)

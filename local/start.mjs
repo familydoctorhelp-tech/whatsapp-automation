@@ -3,7 +3,7 @@
 //   cd local && npm install && npm start        Ctrl+C stops everything
 //   npm run reset                               wipe the local database and start fresh
 // Needs: Node 20+, PostgreSQL 15+ and PostgREST (macOS: brew install postgresql@17 postgrest).
-// Nothing here talks to WhatsApp, Razorpay, Google or a real Supabase project.
+// Nothing here talks to WhatsApp, PhonePe, Google or a real Supabase project.
 import { spawn, spawnSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -199,7 +199,7 @@ rest.on("exit", (c) => { if (!stopping) { console.error(`PostgREST stopped (exit
 
 await waitForPort(webPort, 90, "The web app");
 say(`
-  ✅ Running locally with demo data. Nothing is sent to WhatsApp, Razorpay or Google.
+  ✅ Running locally with demo data. Nothing is sent to WhatsApp, PhonePe or Google.
 
   Website        ${webUrl}
   Sign in        ${webUrl}/login        password for every login: localdemo123

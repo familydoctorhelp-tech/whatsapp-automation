@@ -20,7 +20,7 @@ export default function Home() {
       <div className="steps">
         <div className="card"><b>1. Say hi on WhatsApp</b><span className="muted">Kannada or English. No app to install.</span></div>
         <div className="card"><b>2. Choose a doctor &amp; time</b><span className="muted">Book for yourself or any family member.</span></div>
-        <div className="card"><b>3. Pay securely</b><span className="muted">UPI, cards or net banking via Razorpay.</span></div>
+        <div className="card"><b>3. Pay securely</b><span className="muted">UPI, cards or net banking via PhonePe.</span></div>
         <div className="card"><b>4. Consult on Google Meet</b><span className="muted">Video, or camera off for audio only.</span></div>
         <div className="card"><b>5. Get your prescription</b><span className="muted">On WhatsApp — send it to GVK Herbals Pharmacy in one tap.</span></div>
       </div>
