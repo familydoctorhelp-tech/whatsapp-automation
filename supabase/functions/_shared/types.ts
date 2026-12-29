@@ -2,7 +2,7 @@
 // The real implementation (SupabaseRepo) lives in repo.ts; tests use an in-memory fake.
 import type { Lang } from "./util.ts";
 import type { Messenger } from "./whatsapp.ts";
-import type { PaymentGateway } from "./razorpay.ts";
+import type { PaymentGateway } from "./phonepe.ts";
 import type { MeetProvider } from "./google.ts";
 
 export type Settings = {

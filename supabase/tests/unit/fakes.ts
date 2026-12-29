@@ -1,6 +1,6 @@
 // In-memory fakes for Repo / Messenger / PaymentGateway, used by the unit tests.
 import type { Button, ListSection, Messenger, TemplateButton } from "../../functions/_shared/whatsapp.ts";
-import type { PaymentGateway, PaymentLinkInput } from "../../functions/_shared/razorpay.ts";
+import type { PaymentGateway, PaymentLinkInput } from "../../functions/_shared/phonepe.ts";
 import type {
   AppointmentView, Contact, Deps, DoctorCard, HoldResult, NewPatient, Patient, Repo, RequestView, RxNotifyView,
   RxSummary, Session, SessionData, Settings, Slot, Specialisation,
@@ -33,7 +33,7 @@ export class FakeWA implements Messenger {
 
 export class FakePay implements PaymentGateway {
   links: PaymentLinkInput[] = [];
-  async createLink(i: PaymentLinkInput) { this.links.push(i); return { id: `plink_${this.links.length}`, url: `https://rzp.io/l/test${this.links.length}` }; }
+  async createLink(i: PaymentLinkInput) { this.links.push(i); return { id: `order_${this.links.length}`, url: `https://mercury-uat.phonepe.com/test${this.links.length}` }; }
 }
 
 export const SPEC_ID = "11111111-1111-4111-8111-111111111111";

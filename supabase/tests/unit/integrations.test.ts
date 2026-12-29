@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { meetSuffix, oneLine, sendConfirmation } from "../../functions/_shared/notifier.ts";
-import { verifyRazorpaySignature } from "../../functions/_shared/razorpay.ts";
+import { PhonePe, verifyPhonePeWebhook } from "../../functions/_shared/phonepe.ts";
 import { pickReminder } from "../../functions/_shared/scheduler.ts";
 import { fmtTime, inServiceWindow, localDay } from "../../functions/_shared/time.ts";
-import { hmacSha256Hex } from "../../functions/_shared/util.ts";
+import { hmacSha256Hex, sha256Hex } from "../../functions/_shared/util.ts";
 import { build, parseWebhook, verifyMetaSignature, waMeLink } from "../../functions/_shared/whatsapp.ts";
 import type { AppointmentView } from "../../functions/_shared/types.ts";
 import { makeDeps } from "./fakes.ts";
@@ -64,11 +64,57 @@ describe("signatures", () => {
     expect(await verifyMetaSignature(raw, null, "app-secret")).toBe(false);
   });
 
-  it("verifies Razorpay's X-Razorpay-Signature", async () => {
-    const raw = '{"event":"payment_link.paid"}';
-    const sig = await hmacSha256Hex("whsec", raw);
-    expect(await verifyRazorpaySignature(raw, sig, "whsec")).toBe(true);
-    expect(await verifyRazorpaySignature(raw + " ", sig, "whsec")).toBe(false);
+  it("verifies PhonePe v2 SHA-256 Authorization header", async () => {
+    const auth = await sha256Hex("clinic_hook:s3cr3t");
+    expect(await verifyPhonePeWebhook(auth, "clinic_hook", "s3cr3t")).toBe(true);
+    expect(await verifyPhonePeWebhook(auth.toUpperCase(), "clinic_hook", "s3cr3t")).toBe(true);
+    expect(await verifyPhonePeWebhook(auth, "clinic_hook", "wrong")).toBe(false);
+    expect(await verifyPhonePeWebhook(null, "clinic_hook", "s3cr3t")).toBe(false);
+  });
+
+  it("caches PhonePe OAuth token and creates Standard Checkout v2 orders", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.endsWith("/v1/oauth/token")) {
+        return new Response(JSON.stringify({ access_token: "tok_123", expires_at: 2_000_000_000 }), { status: 200 });
+      }
+      if (url.endsWith("/checkout/v2/pay")) {
+        return new Response(JSON.stringify({ orderId: "OMO123", state: "PENDING", redirectUrl: "https://mercury-uat.phonepe.com/pay/123" }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    };
+    const pp = new PhonePe({
+      env: "sandbox", clientId: "cid", clientSecret: "csec", clientVersion: "1",
+      webhookUsername: "u", webhookPassword: "p",
+    }, mockFetch, () => 1_700_000_000_000);
+
+    const r1 = await pp.createLink({
+      amountInr: 300, referenceId: "A1001-xyz", description: "Consultation A1001",
+      customerName: "Geetha", customerContact: "+919876543210",
+      expireBy: new Date(1_700_000_000_000 + 16 * 60_000),
+      notes: { appointment_id: "appt-1" }, callbackUrl: "https://fd.example/paid",
+    });
+    const r2 = await pp.createLink({
+      amountInr: 400, referenceId: "A1002-xyz", description: "Consultation A1002",
+      customerName: "Geetha", customerContact: "+919876543210",
+      expireBy: new Date(1_700_000_000_000 + 60_000), // clamped to 300s min
+      notes: {},
+    });
+
+    expect(r1).toEqual({ id: "A1001-xyz", url: "https://mercury-uat.phonepe.com/pay/123" });
+    expect(r2.id).toBe("A1002-xyz");
+    expect(calls.filter((c) => c.url.endsWith("/v1/oauth/token"))).toHaveLength(1);
+    const pay1 = JSON.parse(String(calls[1].init?.body));
+    const pay2 = JSON.parse(String(calls[2].init?.body));
+    expect(pay1).toMatchObject({
+      merchantOrderId: "A1001-xyz", amount: 30000, expireAfter: 960,
+      paymentFlow: { type: "PG_CHECKOUT", merchantUrls: { redirectUrl: "https://fd.example/paid" } },
+      metaInfo: { udf1: "appointment_id:appt-1" },
+    });
+    expect(pay2.expireAfter).toBe(300);
+    expect((calls[1].init?.headers as Record<string, string>).Authorization).toBe("O-Bearer tok_123");
   });
 });
 

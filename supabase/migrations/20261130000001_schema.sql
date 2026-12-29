@@ -24,7 +24,7 @@ create table public.settings (
   pharmacy_whatsapp      text check (pharmacy_whatsapp ~ '^[0-9]{10,15}$'),
   booking_days_ahead     int  not null default 7  check (booking_days_ahead between 1 and 60),
   booking_cutoff_minutes int  not null default 30 check (booking_cutoff_minutes between 0 and 1440),
-  -- Razorpay payment links must expire at least 15 minutes ahead, so holds are >= 16 minutes.
+  -- PhonePe v2 orders expire between 5 and 60 minutes ahead; keep default hold at 16 minutes.
   hold_minutes           int  not null default 16 check (hold_minutes between 16 and 60),
   reminder_minutes       int[] not null default '{60,15}',
   feedback_delay_minutes int  not null default 60 check (feedback_delay_minutes between 0 and 1440),
@@ -80,7 +80,7 @@ create table public.doctors (
   registration_no    text,
   bio                text,
   languages          text not null default 'ಕನ್ನಡ, English',
-  fee_inr            int  not null check (fee_inr between 1 and 100000),   -- Razorpay minimum is ₹1
+  fee_inr            int  not null check (fee_inr between 1 and 100000),   -- minimum ₹1
   slot_minutes       int  not null default 15 check (slot_minutes in (10, 15, 20, 30, 45, 60)),
   google_email       text,               -- added to the Meet event so the doctor can join directly
   accepting_bookings boolean not null default true,  -- doctor's "offline" switch: hides slots immediately
@@ -164,7 +164,7 @@ create index appointments_held_idx    on public.appointments (hold_expires_at) w
 create table public.payments (
   id                  uuid primary key default gen_random_uuid(),
   appointment_id      uuid not null references public.appointments (id),
-  provider            text not null default 'razorpay',
+  provider            text not null default 'phonepe',
   link_id             text unique,
   link_url            text,
   provider_payment_id text unique,

@@ -432,7 +432,7 @@ async function sendPayment(ctx: Ctx) {
   let url = (await ctx.d.repo.openPayment(a.id))?.link_url ?? null;
   let holdUntil = new Date(a.hold_expires_at);
   if (!url) {
-    // Razorpay links must expire ≥ 15 min ahead: extend the hold if the patient spent time uploading.
+    // PhonePe v2 orders expire in 5–60 min: extend the hold if the patient spent time uploading.
     const minEnd = new Date(now.getTime() + 16 * 60_000);
     if (holdUntil < minEnd) {
       holdUntil = minEnd;

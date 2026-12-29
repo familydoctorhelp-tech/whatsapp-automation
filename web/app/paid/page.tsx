@@ -3,8 +3,8 @@ import { Logo } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Payment received", robots: { index: false } };
 
-// Razorpay sends the patient here after paying. We never trust these query parameters:
-// the booking is confirmed only by the signed Razorpay webhook.
+// PhonePe sends the patient here after paying. We never trust these query parameters:
+// the booking is confirmed only by the authenticated PhonePe webhook.
 export default function Paid() {
   return (
     <div className="auth-wrap">

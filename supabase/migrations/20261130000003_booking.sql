@@ -97,7 +97,7 @@ begin
 end
 $$;
 
--- Called from the Razorpay webhook. Idempotent. Returns {result, appointment_id, reason?}
+-- Called from the PhonePe webhook. Idempotent. Returns {result, appointment_id, reason?}
 -- result: confirmed | duplicate | needs_refund | amount_mismatch | unknown_link
 create or replace function public.confirm_payment(p_link_id text, p_payment_id text, p_amount_inr int, p_raw jsonb)
 returns jsonb
