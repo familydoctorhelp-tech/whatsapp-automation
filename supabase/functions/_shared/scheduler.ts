@@ -48,6 +48,10 @@ export async function runScheduler(d: Deps): Promise<Record<string, number>> {
         } else if (status.state === "FAILED") {
           await handlePaymentFailed(d, p.link_id, p.appointment_id);
           out.reconciled++;
+        } else if (status.state === "EXPIRED" || status.state === "CANCELLED") {
+          // Nobody paid: close the link quietly. The hold-expired message below tells the patient.
+          await d.repo.markPaymentLink(p.link_id, "expired");
+          out.reconciled++;
         }
       });
     }

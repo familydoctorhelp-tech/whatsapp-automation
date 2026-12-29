@@ -1,5 +1,7 @@
-// PhonePe Standard Checkout v2 + webhook verification (OAuth 2.0 + SHA-256 Authorization header).
-// Docs: https://developer.phonepe.com/v1/reference/pay-api-standard-checkout
+// PhonePe Payment Links + webhook verification (OAuth 2.0 + SHA-256 Authorization header).
+// Payment Links are used because the link is opened from WhatsApp. Standard Checkout pages expect to be
+// opened from the merchant's registered website, and UPI failed there with HTTP 400.
+// Docs: https://developer.phonepe.com/payment-gateway/payment-links/api-reference-payment-links/create-payment-links
 import { safeEqual, sha256Hex } from "./util.ts";
 
 export type PhonePeEnv = "sandbox" | "production";
@@ -19,9 +21,8 @@ export type PaymentLinkInput = {
   description: string;
   customerName: string;
   customerContact: string;   // +91XXXXXXXXXX
-  expireBy: Date;            // PhonePe expireAfter must be between 300s (5m) and 3600s (60m)
+  expireBy: Date;            // the link stops working at this time (same as the slot hold)
   notes: Record<string, string>;
-  callbackUrl?: string;
 };
 
 export interface PaymentGateway {
@@ -30,7 +31,7 @@ export interface PaymentGateway {
 
 export type PhonePeOrderStatus = {
   orderId?: string;
-  state?: "PENDING" | "COMPLETED" | "FAILED" | string;
+  state?: "ACTIVE" | "COMPLETED" | "FAILED" | "EXPIRED" | "CANCELLED" | string;
   amount?: number; // paise
   expireAt?: number;
   paymentDetails?: { transactionId?: string; state?: string; amount?: number; paymentMode?: string }[];
@@ -86,16 +87,12 @@ export class PhonePe implements PaymentGateway {
   async createLink(i: PaymentLinkInput): Promise<{ id: string; url: string }> {
     const token = await this.accessToken();
     const merchantOrderId = i.referenceId.slice(0, 63);
-    const secsLeft = Math.round((i.expireBy.getTime() - this.now()) / 1000);
-    // PhonePe v2 requires expireAfter between 300s (5 min) and 3600s (60 min).
-    const expireAfter = Math.min(3600, Math.max(300, secsLeft));
-
     const metaInfo: Record<string, string> = {};
     Object.entries(i.notes).slice(0, 15).forEach(([k, v], idx) => {
       metaInfo[`udf${idx + 1}`] = `${k}:${v}`.slice(0, 256);
     });
 
-    const res = await this.fetchFn(`${this.urls.api}/checkout/v2/pay`, {
+    const res = await this.fetchFn(`${this.urls.api}/paylinks/v1/pay`, {
       method: "POST",
       headers: {
         Authorization: `O-Bearer ${token}`,
@@ -104,27 +101,28 @@ export class PhonePe implements PaymentGateway {
       body: JSON.stringify({
         merchantOrderId,
         amount: Math.round(i.amountInr * 100), // paise
-        expireAfter,
+        description: i.description.slice(0, 150),
         paymentFlow: {
-          type: "PG_CHECKOUT",
-          message: i.description.slice(0, 200),
-          ...(i.callbackUrl ? { merchantUrls: { redirectUrl: i.callbackUrl } } : {}),
+          type: "PAYLINK",
+          customerDetails: { name: i.customerName, phoneNumber: i.customerContact },
+          notificationChannels: { SMS: false, EMAIL: false }, // the bot sends the link on WhatsApp
+          expireAt: i.expireBy.getTime(), // epoch milliseconds
         },
         ...(Object.keys(metaInfo).length ? { metaInfo } : {}),
       }),
     });
 
-    const json = await res.json().catch(() => ({})) as { redirectUrl?: string; orderId?: string; message?: string; code?: string };
-    if (!res.ok || !json.redirectUrl) {
+    const json = await res.json().catch(() => ({})) as { paylinkUrl?: string; orderId?: string; message?: string; code?: string };
+    if (!res.ok || !json.paylinkUrl) {
       throw new Error(`PhonePe ${res.status}: ${json.message ?? json.code ?? "could not create payment"}`);
     }
     // Store merchantOrderId as link_id so webhook payloads and status checks match directly.
-    return { id: merchantOrderId, url: json.redirectUrl };
+    return { id: merchantOrderId, url: json.paylinkUrl };
   }
 
   async getOrderStatus(merchantOrderId: string): Promise<PhonePeOrderStatus> {
     const token = await this.accessToken();
-    const res = await this.fetchFn(`${this.urls.api}/checkout/v2/order/${encodeURIComponent(merchantOrderId)}/status`, {
+    const res = await this.fetchFn(`${this.urls.api}/paylinks/v1/${encodeURIComponent(merchantOrderId)}/status?details=true`, {
       method: "GET",
       headers: { Authorization: `O-Bearer ${token}` },
     });

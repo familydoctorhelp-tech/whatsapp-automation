@@ -148,6 +148,19 @@ describe("payment retry, dedupe, second payment & clinic alerts", () => {
     expect(t.wa.sent).toHaveLength(1);
   });
 
+  it("closes an unpaid expired Payment Link quietly, without a payment-failed message", async () => {
+    const t = makeDeps();
+    const c = await setupContact(t);
+    const a = sampleAppt(c.id);
+    t.repo.appts.push(a);
+    t.repo.pending = [{ link_id: "order_old", appointment_id: a.id }];
+    t.pay.statuses.set("order_old", { state: "EXPIRED" });
+    t.pay.configured = true;
+    await runScheduler(t.deps);
+    expect(t.repo.markedLinks).toEqual([{ link_id: "order_old", status: "expired" }]);
+    expect(t.wa.sent).toHaveLength(0);
+  });
+
   it("handles webhook failed payment via shared handler", async () => {
     const t = makeDeps();
     const c = await setupContact(t);

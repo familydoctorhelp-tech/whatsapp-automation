@@ -24,8 +24,8 @@ production/
 
 ```
 Patient ─WhatsApp─► Meta Cloud API ─webhook─► wa-webhook ─► bot engine ─► Postgres (hold slot)
-                                                                     └─► PhonePe checkout link
-PhonePe ─checkout.order.completed─► phonepe-webhook ─► confirm (DB transaction) ─► Google Calendar + Meet ─► WhatsApp confirmation
+                                                                     └─► PhonePe payment link
+PhonePe ─paylink.order.completed─► phonepe-webhook ─► confirm (DB transaction) ─► Google Calendar + Meet ─► WhatsApp confirmation
 pg_cron (5 min) ─► scheduler ─► expire holds · reminders · Meet retries · feedback requests
 Doctor / staff ─► Next.js dashboards (Supabase Auth + Row Level Security) ─► notify ─► WhatsApp
 Patient ─► /rx/<token> prescription page ─► "Send to GVK Herbals Pharmacy" ─► wa.me pre-filled chat
@@ -88,7 +88,7 @@ Then edit `supabase/setup/cron.sql`, replacing the two placeholders, and run it 
 Add a webhook in PhonePe Business Dashboard → **Developer Settings → Webhook**:
 - URL: `https://<ref>.supabase.co/functions/v1/phonepe-webhook`
 - Authentication Type: **SHA (Username & Password)** using `PHONEPE_WEBHOOK_USERNAME` and `PHONEPE_WEBHOOK_PASSWORD`
-- Events: `checkout.order.completed`, `checkout.order.failed`
+- Events: `paylink.order.completed`, `paylink.order.failed`
 
 Refunds are made in the PhonePe dashboard. Then click **Mark refunded** on the appointment in the Admin Panel.
 

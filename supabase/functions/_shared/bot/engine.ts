@@ -499,7 +499,7 @@ async function sendPayment(ctx: Ctx, apptId?: string) {
   let url = (await ctx.d.repo.openPayment(a.id))?.link_url ?? null;
   let holdUntil = new Date(a.hold_expires_at);
   if (!url) {
-    // PhonePe v2 orders expire in 5–60 min: extend the hold if the patient spent time uploading.
+    // The link expires with the hold: extend the hold if the patient spent time uploading.
     const minEnd = new Date(now.getTime() + 16 * 60_000);
     if (holdUntil < minEnd) {
       holdUntil = minEnd;
@@ -513,7 +513,6 @@ async function sendPayment(ctx: Ctx, apptId?: string) {
       customerContact: `+${ctx.c.wa_id}`,
       expireBy: holdUntil,
       notes: { appointment_id: a.id, appointment_code: a.code },
-      callbackUrl: `${ctx.d.siteUrl}/paid`,
     });
     await ctx.d.repo.createPayment(a.id, link.id, link.url, a.fee_inr);
     url = link.url;

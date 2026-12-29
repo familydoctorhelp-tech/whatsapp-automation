@@ -72,7 +72,7 @@ describe("signatures", () => {
     expect(await verifyPhonePeWebhook(null, "clinic_hook", "s3cr3t")).toBe(false);
   });
 
-  it("caches PhonePe OAuth token and creates Standard Checkout v2 orders", async () => {
+  it("caches PhonePe OAuth token and creates Payment Links", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const mockFetch: typeof fetch = async (input, init) => {
       const url = String(input);
@@ -80,8 +80,11 @@ describe("signatures", () => {
       if (url.endsWith("/v1/oauth/token")) {
         return new Response(JSON.stringify({ access_token: "tok_123", expires_at: 2_000_000_000 }), { status: 200 });
       }
-      if (url.endsWith("/checkout/v2/pay")) {
-        return new Response(JSON.stringify({ orderId: "OMO123", state: "PENDING", redirectUrl: "https://mercury-uat.phonepe.com/pay/123" }), { status: 200 });
+      if (url.endsWith("/paylinks/v1/pay")) {
+        return new Response(JSON.stringify({ orderId: "OMO123", state: "ACTIVE", paylinkUrl: "https://phon.pe/test123" }), { status: 200 });
+      }
+      if (url.includes("/paylinks/v1/A1001-xyz/status")) {
+        return new Response(JSON.stringify({ state: "COMPLETED", amount: 30000 }), { status: 200 });
       }
       return new Response("{}", { status: 404 });
     };
@@ -94,26 +97,30 @@ describe("signatures", () => {
       amountInr: 300, referenceId: "A1001-xyz", description: "Consultation A1001",
       customerName: "Geetha", customerContact: "+919876543210",
       expireBy: new Date(1_700_000_000_000 + 16 * 60_000),
-      notes: { appointment_id: "appt-1" }, callbackUrl: "https://fd.example/paid",
+      notes: { appointment_id: "appt-1" },
     });
     const r2 = await pp.createLink({
       amountInr: 400, referenceId: "A1002-xyz", description: "Consultation A1002",
       customerName: "Geetha", customerContact: "+919876543210",
-      expireBy: new Date(1_700_000_000_000 + 60_000), // clamped to 300s min
+      expireBy: new Date(1_700_000_000_000 + 60_000),
       notes: {},
     });
 
-    expect(r1).toEqual({ id: "A1001-xyz", url: "https://mercury-uat.phonepe.com/pay/123" });
+    expect(r1).toEqual({ id: "A1001-xyz", url: "https://phon.pe/test123" });
     expect(r2.id).toBe("A1002-xyz");
     expect(calls.filter((c) => c.url.endsWith("/v1/oauth/token"))).toHaveLength(1);
     const pay1 = JSON.parse(String(calls[1].init?.body));
     const pay2 = JSON.parse(String(calls[2].init?.body));
     expect(pay1).toMatchObject({
-      merchantOrderId: "A1001-xyz", amount: 30000, expireAfter: 960,
-      paymentFlow: { type: "PG_CHECKOUT", merchantUrls: { redirectUrl: "https://fd.example/paid" } },
+      merchantOrderId: "A1001-xyz", amount: 30000, description: "Consultation A1001",
+      paymentFlow: {
+        type: "PAYLINK", customerDetails: { name: "Geetha", phoneNumber: "+919876543210" },
+        notificationChannels: { SMS: false, EMAIL: false }, expireAt: 1_700_000_000_000 + 16 * 60_000,
+      },
       metaInfo: { udf1: "appointment_id:appt-1" },
     });
-    expect(pay2.expireAfter).toBe(300);
+    expect(pay2.paymentFlow.expireAt).toBe(1_700_000_060_000);
+    expect((await pp.getOrderStatus("A1001-xyz")).state).toBe("COMPLETED");
     expect((calls[1].init?.headers as Record<string, string>).Authorization).toBe("O-Bearer tok_123");
   });
 });

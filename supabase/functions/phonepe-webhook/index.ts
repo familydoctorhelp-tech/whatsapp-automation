@@ -1,8 +1,9 @@
-// PhonePe Standard Checkout v2 webhook.
+// PhonePe Payment Links webhook.
 // PhonePe Business Dashboard → Developer Settings → Webhook:
 //   URL = <project>/functions/v1/phonepe-webhook
 //   Authentication = SHA (Username & Password) → PHONEPE_WEBHOOK_USERNAME / PHONEPE_WEBHOOK_PASSWORD
-//   Events = checkout.order.completed, checkout.order.failed
+//   Events = paylink.order.completed, paylink.order.failed
+//   (checkout.order.* is still accepted for orders created before the switch to Payment Links)
 import { background, buildDeps, env, json } from "../_shared/deps.ts";
 import { handlePaymentCompleted, handlePaymentFailed } from "../_shared/payments.ts";
 import { verifyPhonePeWebhook } from "../_shared/phonepe.ts";
@@ -27,6 +28,9 @@ function appointmentIdFromMeta(meta?: Record<string, string>): string | undefine
   return undefined;
 }
 
+const COMPLETED = new Set(["paylink.order.completed", "checkout.order.completed"]);
+const FAILED = new Set(["paylink.order.failed", "checkout.order.failed"]);
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
 
@@ -42,12 +46,12 @@ Deno.serve(async (req) => {
   const payload = evt.payload ?? {};
   const merchantOrderId = payload.merchantOrderId;
 
-  if (evt.event === "checkout.order.completed" && payload.state === "COMPLETED" && merchantOrderId) {
+  if (COMPLETED.has(evt.event ?? "") && payload.state === "COMPLETED" && merchantOrderId) {
     const completedTx = payload.paymentDetails?.find((d) => d.state === "COMPLETED") ?? payload.paymentDetails?.[0];
     const paymentId = completedTx?.transactionId ?? payload.orderId ?? `order:${merchantOrderId}`;
     const amountPaise = payload.amount ?? completedTx?.amount ?? 0;
     await background(handlePaymentCompleted(deps, merchantOrderId, paymentId, amountPaise, evt));
-  } else if (evt.event === "checkout.order.failed" && merchantOrderId) {
+  } else if (FAILED.has(evt.event ?? "") && merchantOrderId) {
     await background(handlePaymentFailed(deps, merchantOrderId, appointmentIdFromMeta(payload.metaInfo)));
   }
 

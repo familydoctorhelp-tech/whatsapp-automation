@@ -79,7 +79,7 @@ describe("booking", () => {
     await send(reply("docs:done"));
     const pay = t.wa.last();
     expect(pay).toMatchObject({ kind: "cta", url: "https://mercury-uat.phonepe.com/test1", text: "Pay ₹300" });
-    expect(t.pay.links[0]).toMatchObject({ amountInr: 300, customerContact: `+${WA}`, callbackUrl: "https://fd.example/paid" });
+    expect(t.pay.links[0]).toMatchObject({ amountInr: 300, customerContact: `+${WA}` });
     expect(t.pay.links[0].expireBy.getTime() - t.deps.now().getTime()).toBeGreaterThanOrEqual(15 * 60_000);
 
     // Pressing "Continue" again re-sends the same link instead of creating a second one.
