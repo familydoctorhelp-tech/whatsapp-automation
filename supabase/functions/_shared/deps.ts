@@ -17,7 +17,7 @@ export function buildDeps(): Deps & { repo: SupabaseRepo; wa: WhatsAppClient; ph
   const now = () => new Date();
   // Supabase injects SUPABASE_SERVICE_ROLE_KEY; projects using only the new "secret" API keys can set
   // SERVICE_ROLE_KEY themselves (custom secrets may not start with SUPABASE_).
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || env("SERVICE_ROLE_KEY");
+  const serviceKey = Deno.env.get("SERVICE_ROLE_KEY") || env("SUPABASE_SERVICE_ROLE_KEY");
   const sb = createClient(env("SUPABASE_URL"), serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
