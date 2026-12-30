@@ -52,3 +52,15 @@ export function Tabs({ items, current }: { items: { href: string; label: string;
     </nav>
   );
 }
+
+/** Placeholder shown instantly while a dashboard page loads (used by loading.tsx). */
+export function PageLoading() {
+  return (
+    <div role="status" aria-label="Loading">
+      <div className="skel skel-title" />
+      <div className="card">
+        {[0, 1, 2, 3, 4].map((i) => <div key={i} className="skel skel-row" />)}
+      </div>
+    </div>
+  );
+}

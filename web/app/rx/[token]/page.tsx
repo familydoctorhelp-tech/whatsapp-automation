@@ -9,7 +9,11 @@ export const metadata: Metadata = { title: "Prescription", robots: { index: fals
 
 export default async function PublicPrescription({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const rx = await rxByToken(token);
+  // Both lookups at once: one round trip to the database instead of two for patients opening a link.
+  const [rx, { data: s }] = await Promise.all([
+    rxByToken(token),
+    adminClient().from("settings").select("pharmacy_name, pharmacy_whatsapp").single(),
+  ]);
   if (!rx) {
     return (
       <div className="auth-wrap">
@@ -24,8 +28,6 @@ export default async function PublicPrescription({ params }: { params: Promise<{
       </div>
     );
   }
-  const { data: s } = await adminClient().from("settings").select("pharmacy_name, pharmacy_whatsapp").single();
-
   return (
     <>
       <div className="rx"><PrescriptionView rx={rx} /></div>
