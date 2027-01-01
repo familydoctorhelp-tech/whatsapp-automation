@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { handleInbound } from "../../functions/_shared/bot/engine.ts";
 import { isEmergency } from "../../functions/_shared/i18n.ts";
-import { notifyClinic, sendCancelled, sendConfirmation, sendHoldExpired, sendPaymentFailed, sendReminder } from "../../functions/_shared/notifier.ts";
+import { notifyClinic, onPaymentConfirmed, sendCancelled, sendConfirmation, sendHoldExpired, sendMeetLinkReady, sendPaymentFailed, sendReminder, sendRescheduled } from "../../functions/_shared/notifier.ts";
 import { handlePaymentCompleted, handlePaymentFailed } from "../../functions/_shared/payments.ts";
 import { runScheduler } from "../../functions/_shared/scheduler.ts";
 import type { AppointmentView } from "../../functions/_shared/types.ts";
@@ -25,7 +25,7 @@ function sampleAppt(contactId: string, over: Partial<AppointmentView> = {}): App
     hold_expires_at: "2026-11-30T05:16:00.000Z", confirmed_at: null, fee_inr: 300,
     meet_link: null, calendar_event_id: null, reminders_sent: [],
     patient_name: "Geetha R", patient_code: "FD-001001", doctor_name: "Dr. Ananya Rao",
-    doctor_google_email: null, wa_id: "919876543210", lang: "en", last_inbound_at: "2026-11-30T04:50:00.000Z",
+    doctor_google_email: null, doctor_whatsapp: null, wa_id: "919876543210", lang: "en", last_inbound_at: "2026-11-30T04:50:00.000Z",
     ...over,
   };
 }
@@ -188,6 +188,110 @@ describe("out-of-window fallbacks without Meet link", () => {
     t.repo.s.clinic_alert_whatsapp = "919900000000";
     await notifyClinic(t.deps, "New booking", "A1001 · Dr. Ananya Rao");
     expect(t.wa.last()).toMatchObject({ kind: "template", name: "clinic_alert", to: "919900000000" });
+  });
+
+  it("alerts both clinic owner and doctor on booking confirmation, deduplicating when same number", async () => {
+    const t = makeDeps();
+    t.repo.s.clinic_alert_whatsapp = "919900000000";
+    const c = await setupContact(t);
+    const a = sampleAppt(c.id, { status: "confirmed", doctor_whatsapp: "919911111111" });
+    t.repo.appts.push(a);
+
+    await onPaymentConfirmed(t.deps, a.id);
+    const alerts = t.wa.sent.filter((m) => m.kind === "template" && m.name === "clinic_alert");
+    expect(alerts.map((m) => m.to)).toEqual(["919900000000", "919911111111"]);
+    expect(JSON.stringify(alerts[1])).toContain("Geetha R");
+    expect(JSON.stringify(alerts[1])).toContain("A1099");
+
+    // Same number for clinic owner and doctor → send only one alert
+    t.wa.clear();
+    a.doctor_whatsapp = "919900000000";
+    await onPaymentConfirmed(t.deps, a.id);
+    const deduped = t.wa.sent.filter((m) => m.kind === "template" && m.name === "clinic_alert");
+    expect(deduped.map((m) => m.to)).toEqual(["919900000000"]);
+  });
+
+  it("skips doctor alert when doctor_whatsapp is null", async () => {
+    const t = makeDeps();
+    t.repo.s.clinic_alert_whatsapp = "919900000000";
+    const c = await setupContact(t);
+    const a = sampleAppt(c.id, { status: "confirmed", doctor_whatsapp: null });
+    t.repo.appts.push(a);
+
+    await onPaymentConfirmed(t.deps, a.id);
+    const alerts = t.wa.sent.filter((m) => m.kind === "template" && m.name === "clinic_alert");
+    expect(alerts.map((m) => m.to)).toEqual(["919900000000"]);
+  });
+
+  it("alerts doctor on cancel (only if confirmed, without reason/health details)", async () => {
+    const t = makeDeps();
+    const c = await setupContact(t);
+    const confirmed = sampleAppt(c.id, { status: "cancelled", confirmed_at: "2026-11-30T04:10:00Z", doctor_whatsapp: "919911111111" });
+    await sendCancelled(t.deps, confirmed, "Severe fever");
+    const docAlert = t.wa.sent.find((m) => m.kind === "template" && m.name === "clinic_alert" && m.to === "919911111111");
+    expect(docAlert).toBeDefined();
+    expect(JSON.stringify(docAlert)).toContain("Appointment cancelled");
+    expect(JSON.stringify(docAlert)).toContain("A1099");
+    expect(JSON.stringify(docAlert)).toContain("Geetha R");
+    expect(JSON.stringify(docAlert)).not.toContain("Severe fever");
+
+    // Unconfirmed appointment cancellation should NOT alert doctor
+    t.wa.clear();
+    const unpaid = sampleAppt(c.id, { status: "cancelled", confirmed_at: null, doctor_whatsapp: "919911111111" });
+    await sendCancelled(t.deps, unpaid, null);
+    expect(t.wa.sent.some((m) => m.kind === "template" && m.name === "clinic_alert")).toBe(false);
+  });
+
+  it("alerts doctor on reschedule with code, patient, date/time, and Meet link", async () => {
+    const t = makeDeps();
+    const c = await setupContact(t);
+    const a = sampleAppt(c.id, {
+      status: "confirmed",
+      confirmed_at: "2026-11-30T04:10:00Z",
+      doctor_whatsapp: "919911111111",
+      meet_link: "https://meet.google.com/abc-defg-hij",
+    });
+    await sendRescheduled(t.deps, a);
+    const docAlert = t.wa.sent.find((m) => m.kind === "template" && m.name === "clinic_alert" && m.to === "919911111111");
+    expect(docAlert).toBeDefined();
+    expect(JSON.stringify(docAlert)).toContain("Appointment rescheduled");
+    expect(JSON.stringify(docAlert)).toContain("A1099");
+    expect(JSON.stringify(docAlert)).toContain("Geetha R");
+    expect(JSON.stringify(docAlert)).toContain("https://meet.google.com/abc-defg-hij");
+  });
+
+  it("alerts doctor when Meet link is created later by the scheduler", async () => {
+    const t = makeDeps();
+    const c = await setupContact(t);
+    const a = sampleAppt(c.id, { status: "confirmed", confirmed_at: "2026-11-30T04:10:00Z", doctor_whatsapp: "919911111111", meet_link: null });
+    t.repo.appts.push(a);
+    t.repo.missingMeet = async () => [a];
+    t.deps.meet = {
+      createMeeting: async () => ({ eventId: "ev1", meetLink: "https://meet.google.com/new-meet-xyz" }),
+      getMeetLink: async () => "https://meet.google.com/new-meet-xyz",
+      moveMeeting: async () => {},
+      cancelMeeting: async () => {},
+    };
+
+    const res = await runScheduler(t.deps);
+    expect(res.meetLinks).toBe(1);
+    const docAlert = t.wa.sent.find((m) => m.kind === "template" && m.name === "clinic_alert" && m.to === "919911111111");
+    expect(docAlert).toBeDefined();
+    expect(JSON.stringify(docAlert)).toContain("Meet link ready");
+    expect(JSON.stringify(docAlert)).toContain("A1099");
+    expect(JSON.stringify(docAlert)).toContain("Geetha R");
+    expect(JSON.stringify(docAlert)).toContain("https://meet.google.com/new-meet-xyz");
+  });
+
+  it("does not fail main actions when doctor alert template send throws", async () => {
+    const t = makeDeps();
+    const c = await setupContact(t);
+    const a = sampleAppt(c.id, { status: "confirmed", confirmed_at: "2026-11-30T04:10:00Z", doctor_whatsapp: "919911111111", meet_link: "https://meet.google.com/abc-defg-hij" });
+    t.wa.template = async () => { throw new Error("WA template failed"); };
+
+    await expect(sendCancelled(t.deps, a, null)).resolves.toBeUndefined();
+    await expect(sendRescheduled(t.deps, a)).resolves.toBeUndefined();
+    await expect(sendMeetLinkReady(t.deps, a, "https://meet.google.com/abc-defg-hij")).resolves.toBeUndefined();
   });
 
   it("suppresses sendPaymentFailed and sendHoldExpired when contact has a newer held/confirmed appointment, while still marking notified", async () => {

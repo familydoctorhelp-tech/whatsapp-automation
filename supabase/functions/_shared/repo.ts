@@ -11,7 +11,7 @@ type Any = any;
 
 const APPT_SELECT =
   "id, code, contact_id, patient_id, doctor_id, slot_start, slot_end, status, hold_expires_at, confirmed_at, fee_inr, " +
-  "meet_link, calendar_event_id, reminders_sent, payment_failed_notified_at, patients(full_name, code), doctors(full_name, google_email), " +
+  "meet_link, calendar_event_id, reminders_sent, payment_failed_notified_at, patients(full_name, code), doctors(full_name, google_email, whatsapp_number), " +
   "contacts(wa_id, lang, last_inbound_at)";
 
 function toView(r: Any): AppointmentView {
@@ -23,6 +23,7 @@ function toView(r: Any): AppointmentView {
     payment_failed_notified_at: r.payment_failed_notified_at ?? null,
     patient_name: r.patients?.full_name ?? "", patient_code: r.patients?.code ?? "",
     doctor_name: r.doctors?.full_name ?? "", doctor_google_email: r.doctors?.google_email ?? null,
+    doctor_whatsapp: r.doctors?.whatsapp_number ?? null,
     wa_id: r.contacts?.wa_id ?? "", lang: (r.contacts?.lang ?? "kn") as Lang, last_inbound_at: r.contacts?.last_inbound_at ?? null,
   };
 }

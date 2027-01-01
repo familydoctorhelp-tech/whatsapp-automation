@@ -110,6 +110,7 @@ create table public.doctors (
   fee_inr            int  not null check (fee_inr between 1 and 100000),   -- minimum ₹1
   slot_minutes       int  not null default 15 check (slot_minutes in (10, 15, 20, 30, 45, 60)),
   google_email       text,               -- added to the Meet event so the doctor can join directly
+  whatsapp_number    text check (whatsapp_number ~ '^[0-9]{10,15}$'), -- optional WhatsApp number for booking alerts
   accepting_bookings boolean not null default true,  -- doctor's "offline" switch: hides slots immediately
   active             boolean not null default true,  -- admin listing switch
   created_at         timestamptz not null default now()

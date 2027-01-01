@@ -71,6 +71,7 @@ export type AppointmentView = {
   patient_code: string;
   doctor_name: string;
   doctor_google_email: string | null;
+  doctor_whatsapp: string | null;
   wa_id: string;
   lang: Lang;
   last_inbound_at: string | null;

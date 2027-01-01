@@ -8,9 +8,15 @@ import { back, num, str } from "@/lib/util";
 
 const SLOT_MINUTES = [10, 15, 20, 30, 45, 60];
 
+function normalizeWa(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  return digits.length === 10 ? `91${digits}` : digits;
+}
+
 function doctorFields(fd: FormData) {
   const fee = num(fd, "fee_inr");
   const slot = num(fd, "slot_minutes");
+  const wa = normalizeWa(str(fd, "whatsapp_number"));
   return {
     full_name: str(fd, "full_name").slice(0, 80),
     qualifications: str(fd, "qualifications").slice(0, 120),
@@ -19,7 +25,13 @@ function doctorFields(fd: FormData) {
     fee_inr: fee !== null && fee >= 1 && fee <= 100000 ? Math.round(fee) : null,
     slot_minutes: slot !== null && SLOT_MINUTES.includes(slot) ? slot : 15,
     google_email: str(fd, "google_email").toLowerCase() || null,
+    whatsapp_number: wa || null,
   };
+}
+
+function validateWa(wa: string | null): string | null {
+  if (wa && !/^[0-9]{10,15}$/.test(wa)) return "WhatsApp number: digits with country code, e.g. 919876543210.";
+  return null;
 }
 
 async function setSpecialisations(doctorId: string, ids: string[]) {
@@ -36,6 +48,8 @@ export async function createDoctor(fd: FormData) {
   const f = doctorFields(fd);
   if (f.full_name.length < 3 || !f.qualifications) back("/admin/doctors", { err: "Name and qualifications are required." });
   if (f.fee_inr === null) back("/admin/doctors", { err: "Enter a consultation fee of at least ₹1." });
+  const waErr = validateWa(f.whatsapp_number);
+  if (waErr) back("/admin/doctors", { err: waErr });
   const sb = await createClient();
   const { data, error } = await sb.from("doctors").insert(f).select("id").single();
   if (error || !data) back("/admin/doctors", { err: error?.message ?? "Could not add doctor." });
@@ -56,6 +70,8 @@ export async function updateDoctor(fd: FormData) {
   const to = `/admin/doctors/${id}`;
   const f = doctorFields(fd);
   if (f.full_name.length < 3 || !f.qualifications || f.fee_inr === null) back(to, { err: "Name, qualifications and a fee of at least ₹1 are required." });
+  const waErr = validateWa(f.whatsapp_number);
+  if (waErr) back(to, { err: waErr });
   const sb = await createClient();
   const { error } = await sb.from("doctors").update({
     ...f, active: str(fd, "active") === "1", accepting_bookings: str(fd, "accepting_bookings") === "1",

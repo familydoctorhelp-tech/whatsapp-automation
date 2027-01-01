@@ -70,21 +70,35 @@ export async function ensureMeet(d: Deps, a: AppointmentView): Promise<string | 
   return meetLink;
 }
 
+/** Send a clinic_alert template to a specific WhatsApp number (clinic owner or doctor). */
+async function sendAlert(d: Deps, to: string | null, label: string, event: string, summary: string): Promise<boolean> {
+  if (!to) return false;
+  try {
+    await d.wa.template(to, TEMPLATES.clinicAlert, "en", [oneLine(event, 80), oneLine(summary, 500)]);
+    return true;
+  } catch (e) {
+    d.log?.(`${label} alert failed`, (e as Error).message);
+    return false;
+  }
+}
+
 /** Alert the clinic's WhatsApp number using the dedicated clinic_alert template (no health details). */
 export async function notifyClinic(d: Deps, event: string, summary: string): Promise<boolean> {
   try {
     const s = await d.repo.settings();
-    const to = s.clinic_alert_whatsapp;
-    if (!to) return false;
-    await d.wa.template(to, TEMPLATES.clinicAlert, "en", [oneLine(event, 80), oneLine(summary, 500)]);
-    return true;
+    return await sendAlert(d, s.clinic_alert_whatsapp, "clinic", event, summary);
   } catch (e) {
     d.log?.("clinic alert failed", (e as Error).message);
     return false;
   }
 }
 
-/** After a verified payment: create the Meet link, tell the patient, and alert the clinic. */
+/** Alert the respective doctor's WhatsApp number using the clinic_alert template (no health details). */
+export async function notifyDoctor(d: Deps, to: string | null, event: string, summary: string): Promise<boolean> {
+  return sendAlert(d, to, "doctor", event, summary);
+}
+
+/** After a verified payment: create the Meet link, tell the patient, and alert the clinic owner & doctor. */
 export async function onPaymentConfirmed(d: Deps, appointmentId: string): Promise<void> {
   const a = await d.repo.appointment(appointmentId);
   if (!a) return;
@@ -92,7 +106,13 @@ export async function onPaymentConfirmed(d: Deps, appointmentId: string): Promis
   try { link = await ensureMeet(d, a); } catch (e) { d.log?.("meet creation failed, scheduler will retry", (e as Error).message); }
   await sendConfirmation(d, a, link);
   await d.repo.saveSession(a.contact_id, "menu", {});
-  await notifyClinic(d, "New booking", `${a.code} · ${a.doctor_name} · ${fmtDateTime(a.slot_start, "en")} · ₹${a.fee_inr}`);
+  const when = fmtDateTime(a.slot_start, "en");
+  const s = await d.repo.settings();
+  await notifyClinic(d, "New booking", `${a.code} · ${a.doctor_name} · ${when} · ₹${a.fee_inr}`);
+  if (a.doctor_whatsapp && a.doctor_whatsapp !== s.clinic_alert_whatsapp) {
+    const meetNote = link ? ` · ${link}` : "";
+    await notifyDoctor(d, a.doctor_whatsapp, "New booking", `${a.code} · ${a.patient_name} (${a.patient_code}) · ${when}${meetNote}`);
+  }
 }
 
 export async function sendConfirmation(d: Deps, a: AppointmentView, link: string | null) {
@@ -115,6 +135,7 @@ export async function sendMeetLinkReady(d: Deps, a: AppointmentView, link: strin
     () => d.wa.template(a.wa_id, TEMPLATES.confirmed, tplLang(L),
       [a.code, oneLine(a.patient_name), oneLine(a.doctor_name), fmtDateTime(a.slot_start, L)],
       [{ type: "url", index: 0, text: meetSuffix(link) }]));
+  await notifyDoctor(d, a.doctor_whatsapp, "Meet link ready", `${a.code} · ${a.patient_name} · ${fmtDateTime(a.slot_start, "en")} · ${link}`);
 }
 
 export async function sendReminder(d: Deps, a: AppointmentView, minutesLeft: number) {
@@ -156,6 +177,9 @@ export async function sendCancelled(d: Deps, a: AppointmentView, reason: string 
   const extra = [reason, a.confirmed_at ? t(L, "cancelRefundNote") : null].filter(Boolean).join("\n");
   const text = t(L, "cancelled", { ...apptVars(a, L), reason: extra ? `\n${extra}` : "" });
   await smart(d, a, () => d.wa.text(a.wa_id, text), () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L), [a.code, oneLine(text)]));
+  if (a.confirmed_at) {
+    await notifyDoctor(d, a.doctor_whatsapp, "Appointment cancelled", `${a.code} · ${a.patient_name} · ${fmtDateTime(a.slot_start, "en")}`);
+  }
 }
 
 export async function sendRescheduled(d: Deps, a: AppointmentView) {
@@ -164,6 +188,8 @@ export async function sendRescheduled(d: Deps, a: AppointmentView) {
   await smart(d, a,
     () => a.meet_link ? d.wa.cta(a.wa_id, text, t(L, "joinBtn"), a.meet_link) : d.wa.text(a.wa_id, text),
     () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L), [a.code, oneLine(text + (a.meet_link ? ` ${a.meet_link}` : ""))]));
+  const meetNote = a.meet_link ? ` · ${a.meet_link}` : "";
+  await notifyDoctor(d, a.doctor_whatsapp, "Appointment rescheduled", `${a.code} · ${a.patient_name} · ${fmtDateTime(a.slot_start, "en")}${meetNote}`);
 }
 
 export async function sendPaymentIssue(d: Deps, a: AppointmentView, requestCode: string) {

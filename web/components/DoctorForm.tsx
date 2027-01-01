@@ -3,7 +3,7 @@ import { SubmitButton } from "./client";
 type Spec = { id: string; name_en: string; active: boolean };
 type Doctor = {
   id?: string; full_name?: string; qualifications?: string; registration_no?: string | null; bio?: string | null; fee_inr?: number;
-  slot_minutes?: number; google_email?: string | null; active?: boolean; accepting_bookings?: boolean;
+  slot_minutes?: number; google_email?: string | null; whatsapp_number?: string | null; active?: boolean; accepting_bookings?: boolean;
 };
 
 export function DoctorForm({ action, specs, doctor, selected, withLogin, submit }:
@@ -20,6 +20,7 @@ export function DoctorForm({ action, specs, doctor, selected, withLogin, submit 
         <div><label className="f">Slot length</label>
           <select name="slot_minutes" defaultValue={d.slot_minutes ?? 15}>{[10, 15, 20, 30, 45, 60].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></div>
         <div><label className="f">Google account email (for Meet)</label><input name="google_email" type="email" defaultValue={d.google_email ?? ""} placeholder="Lets the doctor join without waiting" /></div>
+        <div><label className="f">WhatsApp number (booking alerts)</label><input name="whatsapp_number" defaultValue={d.whatsapp_number ?? ""} placeholder="919876543210" /></div>
       </div>
       <label className="f">Specialisations</label>
       <div className="chiplist">

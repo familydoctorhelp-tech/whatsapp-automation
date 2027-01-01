@@ -110,7 +110,7 @@ export class FakeRepo implements Repo {
       slot_start: slotStart, slot_end: new Date(Date.parse(slotStart) + 900_000).toISOString(), status: "held",
       hold_expires_at: new Date(this.now().getTime() + 16 * 60_000).toISOString(), confirmed_at: null, fee_inr: 300,
       meet_link: null, calendar_event_id: null, reminders_sent: [], patient_name: p.full_name, patient_code: p.code,
-      doctor_name: this.doctorCard.full_name, doctor_google_email: null, wa_id: c.wa_id, lang: c.lang, last_inbound_at: c.last_inbound_at,
+      doctor_name: this.doctorCard.full_name, doctor_google_email: null, doctor_whatsapp: null, wa_id: c.wa_id, lang: c.lang, last_inbound_at: c.last_inbound_at,
     };
     this.appts.push(a);
     return { ok: true, appointment_id: a.id };
