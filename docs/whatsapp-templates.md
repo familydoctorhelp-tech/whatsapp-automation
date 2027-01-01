@@ -122,22 +122,23 @@ Reply here if you have any questions.
 
 ## 6. `clinic_alert`
 
-Used to alert the clinic's WhatsApp number (`settings.clinic_alert_whatsapp`) about new bookings, patient requests, payment issues, or emergency keywords. **English only**; contains **no health details**.
+Used to alert the clinic's WhatsApp number (`settings.clinic_alert_whatsapp`) and the booked doctor's WhatsApp number (`doctors.whatsapp_number`) about new bookings, cancellations, reschedules, late Meet links, patient requests, payment issues, or emergency keywords. **English only**; contains **no health details**.
 
 | | |
 |---|---|
-| Body variables | `{{1}}` event type · `{{2}}` short summary (codes, doctor, slot time, fee — no medical details) |
+| Body variables | `{{1}}` update / event type · `{{2}}` short summary (codes, doctor, patient name, slot time, fee, Meet link — no medical details) |
 | Button | none |
 
 **en**
 ```
-Clinic alert — {{1}}:
+This is an update on an appointment or patient request already registered with the clinic.
 
-{{2}}
+Update: {{1}}
+Details: {{2}}
 
-Open the admin panel to view or respond.
+You are receiving this because your number is registered for appointment notifications at Dr. Trimurthy Family Doctor.
 ```
-Samples: `New booking`, `A1042 · Dr. Ananya Rao · Mon, 30 Nov, 10:30 am · ₹300`
+Samples: `Appointment confirmed`, `A1042, Dr. Ananya Rao, Mon 30 Nov 10:30 am, Rs 300 paid`
 
 ---
 
