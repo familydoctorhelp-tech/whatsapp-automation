@@ -108,9 +108,11 @@ export async function onPaymentConfirmed(d: Deps, appointmentId: string): Promis
   await d.repo.saveSession(a.contact_id, "menu", {});
   const when = fmtDateTime(a.slot_start, "en");
   const s = await d.repo.settings();
-  await notifyClinic(d, "New booking", `${a.code} · ${a.doctor_name} · ${when} · ₹${a.fee_inr}`);
-  if (a.doctor_whatsapp && a.doctor_whatsapp !== s.clinic_alert_whatsapp) {
-    const meetNote = link ? ` · ${link}` : "";
+  const meetNote = link ? ` · ${link}` : "";
+  if (a.doctor_whatsapp && a.doctor_whatsapp === s.clinic_alert_whatsapp) {
+    await notifyClinic(d, "New booking", `${a.code} · ${a.doctor_name} · ${a.patient_name} (${a.patient_code}) · ${when} · ₹${a.fee_inr}${meetNote}`);
+  } else {
+    await notifyClinic(d, "New booking", `${a.code} · ${a.doctor_name} · ${when} · ₹${a.fee_inr}`);
     await notifyDoctor(d, a.doctor_whatsapp, "New booking", `${a.code} · ${a.patient_name} (${a.patient_code}) · ${when}${meetNote}`);
   }
 }
@@ -130,12 +132,15 @@ export async function sendConfirmation(d: Deps, a: AppointmentView, link: string
 
 export async function sendMeetLinkReady(d: Deps, a: AppointmentView, link: string) {
   const L = a.lang;
-  await smart(d, a,
-    () => d.wa.cta(a.wa_id, t(L, "meetLinkReady", apptVars(a, L)), t(L, "joinBtn"), link),
-    () => d.wa.template(a.wa_id, TEMPLATES.confirmed, tplLang(L),
-      [a.code, oneLine(a.patient_name), oneLine(a.doctor_name), fmtDateTime(a.slot_start, L)],
-      [{ type: "url", index: 0, text: meetSuffix(link) }]));
-  await notifyDoctor(d, a.doctor_whatsapp, "Meet link ready", `${a.code} · ${a.patient_name} · ${fmtDateTime(a.slot_start, "en")} · ${link}`);
+  try {
+    await smart(d, a,
+      () => d.wa.cta(a.wa_id, t(L, "meetLinkReady", apptVars(a, L)), t(L, "joinBtn"), link),
+      () => d.wa.template(a.wa_id, TEMPLATES.confirmed, tplLang(L),
+        [a.code, oneLine(a.patient_name), oneLine(a.doctor_name), fmtDateTime(a.slot_start, L)],
+        [{ type: "url", index: 0, text: meetSuffix(link) }]));
+  } finally {
+    await notifyDoctor(d, a.doctor_whatsapp, "Meet link ready", `${a.code} · ${a.patient_name} · ${fmtDateTime(a.slot_start, "en")} · ${link}`);
+  }
 }
 
 export async function sendReminder(d: Deps, a: AppointmentView, minutesLeft: number) {
@@ -176,20 +181,26 @@ export async function sendCancelled(d: Deps, a: AppointmentView, reason: string 
   const L = a.lang;
   const extra = [reason, a.confirmed_at ? t(L, "cancelRefundNote") : null].filter(Boolean).join("\n");
   const text = t(L, "cancelled", { ...apptVars(a, L), reason: extra ? `\n${extra}` : "" });
-  await smart(d, a, () => d.wa.text(a.wa_id, text), () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L), [a.code, oneLine(text)]));
-  if (a.confirmed_at) {
-    await notifyDoctor(d, a.doctor_whatsapp, "Appointment cancelled", `${a.code} · ${a.patient_name} · ${fmtDateTime(a.slot_start, "en")}`);
+  try {
+    await smart(d, a, () => d.wa.text(a.wa_id, text), () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L), [a.code, oneLine(text)]));
+  } finally {
+    if (a.confirmed_at) {
+      await notifyDoctor(d, a.doctor_whatsapp, "Appointment cancelled", `${a.code} · ${a.patient_name} · ${fmtDateTime(a.slot_start, "en")}`);
+    }
   }
 }
 
 export async function sendRescheduled(d: Deps, a: AppointmentView) {
   const L = a.lang;
   const text = t(L, "rescheduled", apptVars(a, L));
-  await smart(d, a,
-    () => a.meet_link ? d.wa.cta(a.wa_id, text, t(L, "joinBtn"), a.meet_link) : d.wa.text(a.wa_id, text),
-    () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L), [a.code, oneLine(text + (a.meet_link ? ` ${a.meet_link}` : ""))]));
-  const meetNote = a.meet_link ? ` · ${a.meet_link}` : "";
-  await notifyDoctor(d, a.doctor_whatsapp, "Appointment rescheduled", `${a.code} · ${a.patient_name} · ${fmtDateTime(a.slot_start, "en")}${meetNote}`);
+  try {
+    await smart(d, a,
+      () => a.meet_link ? d.wa.cta(a.wa_id, text, t(L, "joinBtn"), a.meet_link) : d.wa.text(a.wa_id, text),
+      () => d.wa.template(a.wa_id, TEMPLATES.update, tplLang(L), [a.code, oneLine(text + (a.meet_link ? ` ${a.meet_link}` : ""))]));
+  } finally {
+    const meetNote = a.meet_link ? ` · ${a.meet_link}` : "";
+    await notifyDoctor(d, a.doctor_whatsapp, "Appointment rescheduled", `${a.code} · ${a.patient_name} · ${fmtDateTime(a.slot_start, "en")}${meetNote}`);
+  }
 }
 
 export async function sendPaymentIssue(d: Deps, a: AppointmentView, requestCode: string) {

@@ -203,12 +203,18 @@ describe("out-of-window fallbacks without Meet link", () => {
     expect(JSON.stringify(alerts[1])).toContain("Geetha R");
     expect(JSON.stringify(alerts[1])).toContain("A1099");
 
-    // Same number for clinic owner and doctor → send only one alert
+    // Same number for clinic owner and doctor → send only one combined alert with doctor, patient, date/time, fee, and Meet link
     t.wa.clear();
     a.doctor_whatsapp = "919900000000";
+    a.meet_link = "https://meet.google.com/abc-defg-hij";
     await onPaymentConfirmed(t.deps, a.id);
     const deduped = t.wa.sent.filter((m) => m.kind === "template" && m.name === "clinic_alert");
     expect(deduped.map((m) => m.to)).toEqual(["919900000000"]);
+    const combined = JSON.stringify(deduped[0]);
+    expect(combined).toContain("Dr. Ananya Rao");
+    expect(combined).toContain("Geetha R");
+    expect(combined).toContain("₹300");
+    expect(combined).toContain("https://meet.google.com/abc-defg-hij");
   });
 
   it("skips doctor alert when doctor_whatsapp is null", async () => {
@@ -292,6 +298,26 @@ describe("out-of-window fallbacks without Meet link", () => {
     await expect(sendCancelled(t.deps, a, null)).resolves.toBeUndefined();
     await expect(sendRescheduled(t.deps, a)).resolves.toBeUndefined();
     await expect(sendMeetLinkReady(t.deps, a, "https://meet.google.com/abc-defg-hij")).resolves.toBeUndefined();
+  });
+
+  it("still alerts doctor and rethrows patient error in cancel, reschedule, and meet ready", async () => {
+    const t = makeDeps();
+    const c = await setupContact(t);
+    const a = sampleAppt(c.id, { status: "confirmed", confirmed_at: "2026-11-30T04:10:00Z", doctor_whatsapp: "919911111111", meet_link: "https://meet.google.com/abc-defg-hij" });
+
+    t.wa.failNextWith = "patient text failed";
+    await expect(sendCancelled(t.deps, a, null)).rejects.toThrow("patient text failed");
+    expect(t.wa.sent.filter((m) => m.kind === "template" && m.name === "clinic_alert" && m.to === "919911111111")).toHaveLength(1);
+
+    t.wa.clear();
+    t.wa.failNextWith = "patient cta failed";
+    await expect(sendRescheduled(t.deps, a)).rejects.toThrow("patient cta failed");
+    expect(t.wa.sent.filter((m) => m.kind === "template" && m.name === "clinic_alert" && m.to === "919911111111")).toHaveLength(1);
+
+    t.wa.clear();
+    t.wa.failNextWith = "patient meet failed";
+    await expect(sendMeetLinkReady(t.deps, a, "https://meet.google.com/abc-defg-hij")).rejects.toThrow("patient meet failed");
+    expect(t.wa.sent.filter((m) => m.kind === "template" && m.name === "clinic_alert" && m.to === "919911111111")).toHaveLength(1);
   });
 
   it("suppresses sendPaymentFailed and sendHoldExpired when contact has a newer held/confirmed appointment, while still marking notified", async () => {
