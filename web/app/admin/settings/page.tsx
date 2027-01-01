@@ -15,9 +15,13 @@ async function saveSettings(fd: FormData) {
     return v === null ? dflt : Math.min(max, Math.max(min, Math.round(v)));
   };
   const reminders = str(fd, "reminder_minutes").split(/[ ,]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 1440);
-  const pharmacy = str(fd, "pharmacy_whatsapp").replace(/\D/g, "");
+  const normalizeWa = (raw: string) => {
+    const digits = raw.replace(/\D/g, "");
+    return digits.length === 10 ? `91${digits}` : digits;
+  };
+  const pharmacy = normalizeWa(str(fd, "pharmacy_whatsapp"));
   if (pharmacy && !/^[0-9]{10,15}$/.test(pharmacy)) back(PAGE, { err: "Pharmacy WhatsApp number: digits with country code, e.g. 919876543210." });
-  const alertWa = str(fd, "clinic_alert_whatsapp").replace(/\D/g, "");
+  const alertWa = normalizeWa(str(fd, "clinic_alert_whatsapp"));
   if (alertWa && !/^[0-9]{10,15}$/.test(alertWa)) back(PAGE, { err: "Clinic alert WhatsApp number: digits with country code, e.g. 919876543210." });
   const sb = await createClient();
   const { error } = await sb.from("settings").update({
